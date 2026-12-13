@@ -24,7 +24,7 @@ async function handleResponse(res) {
     return res.json();
 }
 
-export async function getTrips(criteria = {}) {
+function buildCriteriaParams(criteria = {}) {
     const params = new URLSearchParams();
 
     Object.entries(criteria).forEach(([key, value]) => {
@@ -33,14 +33,24 @@ export async function getTrips(criteria = {}) {
         }
     });
 
+    return params;
+}
+
+export async function getTrips(criteria = {}) {
+    const params = buildCriteriaParams(criteria);
     const query = params.toString() ? `?${params.toString()}` : '';
     const res = await fetch(`/api/trips${query}`);
     return handleResponse(res);
 }
 
 
-export async function getTripsPage(page = 0, size = 15) {
-    const res = await fetch(`/api/trips/paged?page=${page}&size=${size}`);
+// criteria: search, location, categoryId, dateFrom, dateTo, minDuration, maxDuration, minPrice, maxPrice,
+// requiredSeats (isti kao getTrips). Bez kriterija vraća sve aktivne izlete (admin).
+export async function getTripsPage(page = 0, size = 15, criteria = {}) {
+    const params = buildCriteriaParams(criteria);
+    params.set('page', page);
+    params.set('size', size);
+    const res = await fetch(`/api/trips/paged?${params.toString()}`);
     return handleResponse(res);
 }
 

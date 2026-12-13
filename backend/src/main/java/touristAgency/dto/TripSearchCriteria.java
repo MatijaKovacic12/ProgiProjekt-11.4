@@ -30,6 +30,19 @@ public class TripSearchCriteria {
     private BigDecimal minPrice;
     private BigDecimal maxPrice;
 
-    @Builder.Default
-    private Integer requiredSeats = 1;
+    /** null = nije zadano (ne filtrira po slobodnim mjestima); zadana vrijednost u pretrazi je 1. */
+    private Integer requiredSeats;
+
+    /** Je li zadan ijedan kriterij (prazni tekstovi se ne računaju). */
+    public boolean hasFilters() {
+        return notBlank(search) || notBlank(location) || categoryId != null || notBlank(category)
+                || dateFrom != null || dateTo != null
+                || minDuration != null || maxDuration != null
+                || minPrice != null || maxPrice != null
+                || requiredSeats != null;
+    }
+
+    private static boolean notBlank(String value) {
+        return value != null && !value.isBlank();
+    }
 }

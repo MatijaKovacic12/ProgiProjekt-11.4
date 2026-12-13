@@ -15,6 +15,7 @@ import org.springframework.data.domain.Pageable;
 import touristAgency.dto.CreateTripRequest;
 import touristAgency.dto.CreateTripSessionRequest;
 import touristAgency.dto.PriceCalculationResponse;
+import touristAgency.dto.TripSearchCriteria;
 import touristAgency.dto.TripDetailsResponse;
 import touristAgency.dto.TripSessionResponse;
 import touristAgency.dto.TripSummaryResponse;
@@ -49,6 +50,8 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -175,6 +178,133 @@ class TripServiceTest {
         assertThat(result.getNumber()).isEqualTo(1);
         assertThat(result.getTotalElements()).isEqualTo(16);
         assertThat(result.getTotalPages()).isEqualTo(2);
+    }
+
+    // ---------------------------------------------------------------------
+    // searchTripsPage: kriteriji + paginacija
+    // ---------------------------------------------------------------------
+
+    private Page<Trip> emptyTripPage(Pageable pageable) {
+        return new PageImpl<>(List.of(), pageable, 0);
+    }
+
+    @Test
+    @DisplayName("searchTripsPage bez kriterija vraća sve aktivne izlete (stranicu), bez pretrage")
+    void searchTripsPage_withoutCriteria_returnsAllActiveTrips() {
+        Pageable pageable = PageRequest.of(0, 15);
+        when(tripRepository.findByActiveTrueOrderByNameAsc(pageable)).thenReturn(emptyTripPage(pageable));
+
+        Page<TripSummaryResponse> result = tripService.searchTripsPage(new TripSearchCriteria(), pageable);
+
+        assertThat(result.getContent()).isEmpty();
+        verify(tripRepository, never()).searchPage(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                anyInt(), any());
+    }
+
+    @Test
+    @DisplayName("searchTripsPage prosljeđuje sve kriterije i Pageable repozitoriju")
+    void searchTripsPage_withCriteria_passesAllCriteriaAndPageable() {
+        Pageable pageable = PageRequest.of(2, 15);
+        OffsetDateTime from = OffsetDateTime.now().plusDays(1);
+        OffsetDateTime to = OffsetDateTime.now().plusDays(9);
+        TripSearchCriteria criteria = TripSearchCriteria.builder()
+                .search("grad").location("Zagreb").categoryId(5L)
+                .dateFrom(from).dateTo(to)
+                .minDuration(60).maxDuration(240)
+                .minPrice(new BigDecimal("10")).maxPrice(new BigDecimal("50"))
+                .requiredSeats(4)
+                .build();
+
+        when(tripRepository.searchPage(any(OffsetDateTime.class), eq(from), eq(to), eq("grad"), eq("Zagreb"), eq(5L),
+                eq(60), eq(240), eq(new BigDecimal("10")), eq(new BigDecimal("50")), eq(4), eq(pageable)))
+                .thenReturn(emptyTripPage(pageable));
+
+        Page<TripSummaryResponse> result = tripService.searchTripsPage(criteria, pageable);
+
+        assertThat(result.getContent()).isEmpty();
+        verify(tripRepository).searchPage(any(OffsetDateTime.class), eq(from), eq(to), eq("grad"), eq("Zagreb"), eq(5L),
+                eq(60), eq(240), eq(new BigDecimal("10")), eq(new BigDecimal("50")), eq(4), eq(pageable));
+    }
+
+    @Test
+    @DisplayName("searchTripsPage vraća ukupan broj rezultata iz repozitorija (totalElements) i mapirane izlete")
+    void searchTripsPage_returnsTotalElementsAndMappedTrips() {
+        Pageable pageable = PageRequest.of(1, 15);
+        TripSearchCriteria criteria = TripSearchCriteria.builder().location("Zagreb").build();
+
+        when(tripRepository.searchPage(any(), any(), any(), any(), eq("Zagreb"), any(), any(), any(), any(), any(),
+                eq(1), eq(pageable))).thenReturn(new PageImpl<>(List.of(testTrip), pageable, 16));
+        when(locationRepository.findFirstByTripIdAndType(100L, LocationType.MAIN))
+                .thenReturn(Optional.of(testMainLocation));
+        when(locationRepository.findFirstByTripIdAndType(100L, LocationType.DEPARTURE))
+                .thenReturn(Optional.of(testDepartureLocation));
+        when(tripSessionRepository.findByTripIdAndActiveTrueOrderByStartTimeAsc(100L))
+                .thenReturn(Collections.emptyList());
+
+        Page<TripSummaryResponse> result = tripService.searchTripsPage(criteria, pageable);
+
+        assertThat(result.getContent()).hasSize(1);
+        assertThat(result.getContent().get(0).getTitle()).isEqualTo("Zagreb Historic Walking Tour");
+        assertThat(result.getTotalElements()).isEqualTo(16);
+        assertThat(result.getTotalPages()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("searchTripsPage bez zadanog broja osoba traži 1 slobodno mjesto")
+    void searchTripsPage_withoutRequiredSeats_defaultsToOne() {
+        Pageable pageable = PageRequest.of(0, 15);
+        TripSearchCriteria criteria = TripSearchCriteria.builder().search("grad").build();
+        when(tripRepository.searchPage(any(), any(), any(), eq("grad"), any(), any(), any(), any(), any(), any(),
+                eq(1), eq(pageable))).thenReturn(emptyTripPage(pageable));
+
+        tripService.searchTripsPage(criteria, pageable);
+
+        verify(tripRepository).searchPage(any(), any(), any(), eq("grad"), any(), any(), any(), any(), any(), any(),
+                eq(1), eq(pageable));
+    }
+
+    @Test
+    @DisplayName("searchTripsPage kategoriju po nazivu pretvara u id, a nepoznatu kategoriju ne ignorira")
+    void searchTripsPage_resolvesCategoryByName() {
+        Pageable pageable = PageRequest.of(0, 15);
+        Category adventure = new Category();
+        adventure.setId(7L);
+        adventure.setName("Adventure");
+
+        when(categoryRepository.findByNameIgnoreCase("Adventure")).thenReturn(Optional.of(adventure));
+        when(categoryRepository.findByNameIgnoreCase("Nepoznata")).thenReturn(Optional.empty());
+        when(tripRepository.searchPage(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                anyInt(), eq(pageable))).thenReturn(emptyTripPage(pageable));
+
+        tripService.searchTripsPage(TripSearchCriteria.builder().category("Adventure").build(), pageable);
+        tripService.searchTripsPage(TripSearchCriteria.builder().category("Nepoznata").build(), pageable);
+
+        verify(tripRepository).searchPage(any(), any(), any(), any(), any(), eq(7L), any(), any(), any(), any(),
+                anyInt(), eq(pageable));
+        // nepoznata kategorija -> id koji ne postoji, pa nema rezultata (ne smije vratiti izlete svih kategorija)
+        verify(tripRepository).searchPage(any(), any(), any(), any(), any(), eq(-1L), any(), any(), any(), any(),
+                anyInt(), eq(pageable));
+    }
+
+    @Test
+    @DisplayName("searchTripsPage odbija obrnute raspone i broj osoba manji od 1 (400)")
+    void searchTripsPage_invalidRanges_throwBadRequest() {
+        Pageable pageable = PageRequest.of(0, 15);
+        OffsetDateTime now = OffsetDateTime.now();
+
+        List<TripSearchCriteria> invalid = List.of(
+                TripSearchCriteria.builder().minDuration(300).maxDuration(100).build(),
+                TripSearchCriteria.builder().minPrice(new BigDecimal("60")).maxPrice(new BigDecimal("10")).build(),
+                TripSearchCriteria.builder().dateFrom(now.plusDays(5)).dateTo(now.plusDays(1)).build(),
+                TripSearchCriteria.builder().requiredSeats(0).build());
+
+        for (TripSearchCriteria criteria : invalid) {
+            assertThatThrownBy(() -> tripService.searchTripsPage(criteria, pageable))
+                    .isInstanceOf(BadRequestException.class);
+        }
+
+        verify(tripRepository, never()).searchPage(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                anyInt(), any());
     }
 
     @Test

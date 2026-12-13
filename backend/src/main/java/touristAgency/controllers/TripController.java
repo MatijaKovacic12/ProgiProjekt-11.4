@@ -48,21 +48,7 @@ public class TripController {
 
     @GetMapping
     public ResponseEntity<List<TripSummaryResponse>> getAllTrips(@ModelAttribute TripSearchCriteria criteria) {
-        boolean hasFilters = criteria != null && (
-                criteria.getSearch() != null ||
-                        criteria.getLocation() != null ||
-                        criteria.getCategoryId() != null ||
-                        criteria.getCategory() != null ||
-                        criteria.getDateFrom() != null ||
-                        criteria.getDateTo() != null ||
-                        criteria.getMinDuration() != null ||
-                        criteria.getMaxDuration() != null ||
-                        criteria.getMinPrice() != null ||
-                        criteria.getMaxPrice() != null ||
-                        (criteria.getRequiredSeats() != null && criteria.getRequiredSeats() > 1)
-        );
-
-        List<TripSummaryResponse> trips = hasFilters
+        List<TripSummaryResponse> trips = (criteria != null && criteria.hasFilters())
                 ? tripService.searchTrips(criteria)
                 : tripService.getAllTrips();
 
@@ -70,8 +56,10 @@ public class TripController {
     }
 
 
+    /** Isti kriteriji kao GET /api/trips, uz paginaciju (page, size). */
     @GetMapping("/paged")
     public ResponseEntity<Page<TripSummaryResponse>> getTripsPage(
+            @ModelAttribute TripSearchCriteria criteria,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "15") int size) {
 
@@ -79,7 +67,7 @@ public class TripController {
         if (size <= 0 || size > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Size must be between 1 and 100");
 
         Pageable pageable = PageRequest.of(page, size);
-        return ResponseEntity.ok(tripService.getTripsPage(pageable));
+        return ResponseEntity.ok(tripService.searchTripsPage(criteria, pageable));
     }
 
     @GetMapping("/{id}")

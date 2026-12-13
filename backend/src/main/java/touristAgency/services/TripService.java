@@ -92,37 +92,91 @@ public class TripService {
 
     @Transactional(readOnly = true)
     public List<TripSummaryResponse> searchTrips(TripSearchCriteria criteria) {
-        if (criteria == null) {
+        if (criteria == null || !criteria.hasFilters()) {
             return getAllTrips();
         }
 
-        Long categoryId = criteria.getCategoryId();
-        if (categoryId == null && criteria.getCategory() != null && !criteria.getCategory().isBlank()) {
-            Optional<Category> catOpt = categoryRepository.findByNameIgnoreCase(criteria.getCategory().trim());
-            if (catOpt.isPresent()) {
-                categoryId = catOpt.get().getId();
-            }
+        validateCriteria(criteria);
+
+        return tripRepository.searchPage(
+                        OffsetDateTime.now(),
+                        criteria.getDateFrom(),
+                        criteria.getDateTo(),
+                        criteria.getSearch(),
+                        criteria.getLocation(),
+                        resolveCategoryId(criteria),
+                        criteria.getMinDuration(),
+                        criteria.getMaxDuration(),
+                        criteria.getMinPrice(),
+                        criteria.getMaxPrice(),
+                        requiredSeats(criteria),
+                        Pageable.unpaged())
+                .stream()
+                .map(this::mapToSummaryResponse)
+                .collect(Collectors.toList());
+    }
+
+
+    /**
+     * Stranica izleta za zadane kriterije (isti kriteriji kao GET /api/trips). Bez ijednog kriterija vraća
+     * sve aktivne izlete (to koristi admin), a s kriterijima samo izlete koji ih sve zadovoljavaju i imaju
+     * budući termin s dovoljno slobodnih mjesta.
+     */
+    @Transactional(readOnly = true)
+    public Page<TripSummaryResponse> searchTripsPage(TripSearchCriteria criteria, Pageable pageable) {
+        if (criteria == null || !criteria.hasFilters()) {
+            return getTripsPage(pageable);
         }
 
-        String locationQuery = criteria.getLocation() != null ? criteria.getLocation() : criteria.getSearch();
-        int requiredSeats = criteria.getRequiredSeats() != null ? criteria.getRequiredSeats() : 1;
+        validateCriteria(criteria);
 
-        List<Trip> trips = tripRepository.search(
+        Page<Trip> trips = tripRepository.searchPage(
                 OffsetDateTime.now(),
                 criteria.getDateFrom(),
                 criteria.getDateTo(),
-                locationQuery,
-                categoryId,
+                criteria.getSearch(),
+                criteria.getLocation(),
+                resolveCategoryId(criteria),
                 criteria.getMinDuration(),
                 criteria.getMaxDuration(),
                 criteria.getMinPrice(),
                 criteria.getMaxPrice(),
-                requiredSeats
-        );
+                requiredSeats(criteria),
+                pageable);
 
-        return trips.stream()
-                .map(this::mapToSummaryResponse)
-                .collect(Collectors.toList());
+        return trips.map(this::mapToSummaryResponse);
+    }
+
+    private Long resolveCategoryId(TripSearchCriteria criteria) {
+        if (criteria.getCategoryId() != null) {
+            return criteria.getCategoryId();
+        }
+        if (criteria.getCategory() != null && !criteria.getCategory().isBlank()) {
+            // nepoznata kategorija (po nazivu) ne smije ukloniti filtar, inače bi se vratili izleti svih kategorija
+            return categoryRepository.findByNameIgnoreCase(criteria.getCategory().trim())
+                    .map(Category::getId)
+                    .orElse(-1L);
+        }
+        return null;
+    }
+
+    private int requiredSeats(TripSearchCriteria criteria) {
+        return criteria.getRequiredSeats() != null ? criteria.getRequiredSeats() : 1;
+    }
+
+    private void validateCriteria(TripSearchCriteria c) {
+        if (c.getRequiredSeats() != null && c.getRequiredSeats() < 1) {
+            throw new BadRequestException("requiredSeats must be at least 1");
+        }
+        if (c.getMinDuration() != null && c.getMaxDuration() != null && c.getMinDuration() > c.getMaxDuration()) {
+            throw new BadRequestException("minDuration must not be greater than maxDuration");
+        }
+        if (c.getMinPrice() != null && c.getMaxPrice() != null && c.getMinPrice().compareTo(c.getMaxPrice()) > 0) {
+            throw new BadRequestException("minPrice must not be greater than maxPrice");
+        }
+        if (c.getDateFrom() != null && c.getDateTo() != null && c.getDateFrom().isAfter(c.getDateTo())) {
+            throw new BadRequestException("dateFrom must not be after dateTo");
+        }
     }
 
 
