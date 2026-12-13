@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -17,6 +18,7 @@ import touristAgency.controllers.TripController;
 import touristAgency.dto.CreateTripRequest;
 import touristAgency.dto.PriceCalculationResponse;
 import touristAgency.dto.TripDetailsResponse;
+import touristAgency.dto.TripSearchCriteria;
 import touristAgency.dto.TripSummaryResponse;
 import touristAgency.exceptions.ResourceNotFoundException;
 import touristAgency.services.TripService;
@@ -79,13 +81,79 @@ class TripControllerTest {
                 .build();
         Pageable pageable = PageRequest.of(1, 15);
 
-        when(tripService.getTripsPage(pageable)).thenReturn(new PageImpl<>(List.of(trip), pageable, 16));
+        when(tripService.searchTripsPage(any(TripSearchCriteria.class), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(trip), pageable, 16));
 
         mockMvc.perform(get("/api/trips/paged").param("page", "1").param("size", "15"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].title").value("Zagreb Tour"))
                 .andExpect(jsonPath("$.totalElements").value(16))
                 .andExpect(jsonPath("$.totalPages").value(2));
+    }
+
+    @Test
+    @DisplayName("GET /api/trips/paged prima iste kriterije kao /api/trips i prosljeđuje ih zajedno s paginacijom")
+    void getTripsPage_withCriteria_passesCriteriaAndPageable() throws Exception {
+        Pageable pageable = PageRequest.of(1, 15);
+        when(tripService.searchTripsPage(any(TripSearchCriteria.class), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(), pageable, 0));
+
+        mockMvc.perform(get("/api/trips/paged")
+                        .param("page", "1").param("size", "15")
+                        .param("search", "grad").param("location", "Zagreb")
+                        .param("categoryId", "5")
+                        .param("dateFrom", "2026-12-20T00:00:00.000Z")
+                        .param("dateTo", "2026-12-28T00:00:00.000Z")
+                        .param("minDuration", "60").param("maxDuration", "240")
+                        .param("minPrice", "10").param("maxPrice", "50")
+                        .param("requiredSeats", "4"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<TripSearchCriteria> captor = ArgumentCaptor.forClass(TripSearchCriteria.class);
+        verify(tripService).searchTripsPage(captor.capture(), eq(pageable));
+        TripSearchCriteria c = captor.getValue();
+        org.junit.jupiter.api.Assertions.assertEquals("grad", c.getSearch());
+        org.junit.jupiter.api.Assertions.assertEquals("Zagreb", c.getLocation());
+        org.junit.jupiter.api.Assertions.assertEquals(5L, c.getCategoryId());
+        org.junit.jupiter.api.Assertions.assertEquals(java.time.OffsetDateTime.parse("2026-12-20T00:00:00Z"), c.getDateFrom());
+        org.junit.jupiter.api.Assertions.assertEquals(java.time.OffsetDateTime.parse("2026-12-28T00:00:00Z"), c.getDateTo());
+        org.junit.jupiter.api.Assertions.assertEquals(60, c.getMinDuration());
+        org.junit.jupiter.api.Assertions.assertEquals(240, c.getMaxDuration());
+        org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("10"), c.getMinPrice());
+        org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("50"), c.getMaxPrice());
+        org.junit.jupiter.api.Assertions.assertEquals(4, c.getRequiredSeats());
+    }
+
+    @Test
+    @DisplayName("GET /api/trips/paged s nevaljanim rasponom kriterija vraća 400 (iz servisa)")
+    void getTripsPage_invalidCriteria_returns400() throws Exception {
+        when(tripService.searchTripsPage(any(TripSearchCriteria.class), any(Pageable.class)))
+                .thenThrow(new touristAgency.exceptions.BadRequestException("minPrice must not be greater than maxPrice"));
+
+        mockMvc.perform(get("/api/trips/paged").param("minPrice", "60").param("maxPrice", "10"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("minPrice must not be greater than maxPrice"));
+    }
+
+    @Test
+    @DisplayName("GET /api/trips/paged s prevelikom veličinom stranice vraća 400")
+    void getTripsPage_tooLargeSize_returns400() throws Exception {
+        mockMvc.perform(get("/api/trips/paged").param("size", "101"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(tripService);
+    }
+
+    @Test
+    @DisplayName("GET /api/trips samo s brojem osoba koristi pretragu, a ne popis svih izleta")
+    void getAllTrips_withOnlyRequiredSeats_usesSearch() throws Exception {
+        when(tripService.searchTrips(any(TripSearchCriteria.class))).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/trips").param("requiredSeats", "1"))
+                .andExpect(status().isOk());
+
+        verify(tripService).searchTrips(any(TripSearchCriteria.class));
+        verify(tripService, never()).getAllTrips();
     }
 
     @Test

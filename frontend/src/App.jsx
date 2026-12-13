@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { getTripsPage } from './api/tripClient.js';
+import { EMPTY_FILTERS, buildTripCriteria, validateFilters } from './tourFilters.js';
 import LoginPage from './pages/LoginPage.jsx';
 import TourSearchPage from './pages/TourSearchPage.jsx';
 import TourDetailsPage from './pages/TourDetailsPage.jsx';
@@ -28,45 +29,74 @@ function App() {
   const [toursPage, setToursPage] = useState(0);
   const [hasMoreTours, setHasMoreTours] = useState(false);
   const [loadingMoreTours, setLoadingMoreTours] = useState(false);
+  const [totalTours, setTotalTours] = useState(0);
+  const [toursError, setToursError] = useState(null);
 
-  const loadTours = () => {
-    setLoadingTours(true);
-    getTripsPage(0, TOURS_PAGE_SIZE)
-        .then((data) => {
-          setTours(data.content);
-          setToursPage(0);
-          setHasMoreTours(data.totalPages > 1);
-        })
-        .catch((err) => {
-          console.error('Greška pri dohvaćanju izleta u App.jsx:', err);
-        })
-        .finally(() => {
-          setLoadingTours(false);
-        });
-  };
+  // filteri pretrage žive ovdje da ostanu zapamćeni kad se otvori detalj izleta i vrati na popis
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const filtersError = validateFilters(filters);
+
+  // svaki novi dohvat dobije broj; odgovor starijeg dohvata se ignorira
+  const requestId = useRef(0);
+  const lastFetchedKey = useRef(null);
+
+  const filtersKey = JSON.stringify(filters);
 
   const loadMoreTours = () => {
     const nextPage = toursPage + 1;
+    const myRequest = requestId.current;
     setLoadingMoreTours(true);
-    getTripsPage(nextPage, TOURS_PAGE_SIZE)
+    getTripsPage(nextPage, TOURS_PAGE_SIZE, buildTripCriteria(filters))
         .then((data) => {
+          if (myRequest !== requestId.current) return;
           setTours((prev) => [...prev, ...data.content]);
           setToursPage(nextPage);
           setHasMoreTours(nextPage + 1 < data.totalPages);
+          setTotalTours(data.totalElements);
         })
         .catch((err) => {
+          if (myRequest !== requestId.current) return;
           console.error('Greška pri dohvaćanju dodatnih izleta:', err);
+          setToursError(err.message);
         })
         .finally(() => {
-          setLoadingMoreTours(false);
+          if (myRequest === requestId.current) setLoadingMoreTours(false);
         });
   };
 
+  // kod svake promjene filtera dohvaća se stranica 0 s kriterijima na backendu (promjene se grupiraju 300 ms)
   useEffect(() => {
-    if (currentPath === '/tours' || currentPath === '/') {
-      loadTours();
-    }
-  }, [currentPath]);
+    if (currentPath !== '/tours' && currentPath !== '/') return undefined;
+    if (filtersError) return undefined; // nevaljan raspon: ne mijenjaj prikazane rezultate
+
+    const delay = lastFetchedKey.current === null || lastFetchedKey.current === filtersKey ? 0 : 300;
+    const timer = setTimeout(() => {
+      const myRequest = ++requestId.current;
+      lastFetchedKey.current = filtersKey;
+      setLoadingTours(true);
+      setLoadingMoreTours(false);
+      getTripsPage(0, TOURS_PAGE_SIZE, buildTripCriteria(filters))
+          .then((data) => {
+            if (myRequest !== requestId.current) return;
+            setTours(data.content);
+            setToursPage(0);
+            setHasMoreTours(data.totalPages > 1);
+            setTotalTours(data.totalElements);
+            setToursError(null);
+          })
+          .catch((err) => {
+            if (myRequest !== requestId.current) return;
+            console.error('Greška pri dohvaćanju izleta u App.jsx:', err);
+            setToursError(err.message);
+          })
+          .finally(() => {
+            if (myRequest === requestId.current) setLoadingTours(false);
+          });
+    }, delay);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentPath, filtersKey]);
 
   useEffect(() => {
     if (window.location.pathname === '/') {
@@ -141,6 +171,11 @@ function App() {
           hasMore={hasMoreTours}
           loadingMore={loadingMoreTours}
           onShowMore={loadMoreTours}
+          totalElements={totalTours}
+          error={toursError}
+          filters={filters}
+          onFiltersChange={setFilters}
+          filtersError={filtersError}
         />
       );
     }
