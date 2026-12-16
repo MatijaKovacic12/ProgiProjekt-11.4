@@ -3,7 +3,10 @@ async function handleResponse(res) {
         let message = `Request failed (${res.status})`;
         try {
             const body = await res.json();
-            if (body?.message) {
+            if (body?.fieldErrors && typeof body.fieldErrors === 'object') {
+                const details = Object.values(body.fieldErrors).join(', ');
+                message = details || body.message || message;
+            } else if (body?.message) {
                 message = body.message;
             } else if (body?.errors && Array.isArray(body.errors)) {
                 message = body.errors.join(', ');

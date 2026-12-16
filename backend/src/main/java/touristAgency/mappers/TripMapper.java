@@ -16,6 +16,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import java.math.BigDecimal;
+
 @Component
 public class TripMapper {
 
@@ -58,7 +60,7 @@ public class TripMapper {
     }
 
 
-    public TripSummaryResponse toSummaryResponse(Trip trip, String mainLocation, String departurePoint, List<String> timeSlots) {
+    public TripSummaryResponse toSummaryResponse(Trip trip, String mainLocation, String departurePoint, BigDecimal latitude, BigDecimal longitude, List<String> timeSlots) {
         String categoryName = trip.getCategory() != null ? trip.getCategory().getName() : null;
         List<String> services = trip.getAdditionalServices() != null
                 ? trip.getAdditionalServices().stream().map(AdditionalService::getName).sorted().collect(Collectors.toList())
@@ -87,6 +89,8 @@ public class TripMapper {
                 .additionalServices(services)
                 .additionalServiceIds(serviceIds)
                 .scheduledTimeSlots(timeSlots != null ? timeSlots : Collections.emptyList())
+                .latitude(latitude)
+                .longitude(longitude)
                 .build();
     }
 
@@ -94,6 +98,8 @@ public class TripMapper {
     public TripDetailsResponse toDetailsResponse(Trip trip,
                                                  String mainLocation,
                                                  String departurePoint,
+                                                 BigDecimal latitude,
+                                                 BigDecimal longitude,
                                                  List<AdditionalServiceResponse> services,
                                                  List<TripSessionResponse> sessions,
                                                  List<LocationResponse> landmarks) {
@@ -127,6 +133,8 @@ public class TripMapper {
                 .landmarks(landmarks != null ? landmarks : Collections.emptyList())
                 .createdAt(trip.getCreatedAt())
                 .updatedAt(trip.getUpdatedAt())
+                .latitude(latitude)
+                .longitude(longitude)
                 .build();
     }
 

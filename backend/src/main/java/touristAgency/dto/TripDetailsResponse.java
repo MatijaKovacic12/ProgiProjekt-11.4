@@ -29,6 +29,8 @@ public class TripDetailsResponse {
     private Integer requiredGuideCount;
     private String location;
     private String departurePoint;
+    private BigDecimal latitude;
+    private BigDecimal longitude;
     private boolean active;
 
     private List<AdditionalServiceResponse> additionalServices;

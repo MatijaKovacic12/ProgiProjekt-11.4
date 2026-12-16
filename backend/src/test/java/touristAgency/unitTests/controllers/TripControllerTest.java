@@ -35,6 +35,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
 @ExtendWith(MockitoExtension.class)
 class TripControllerTest {
 
@@ -247,5 +249,60 @@ class TripControllerTest {
         mockMvc.perform(get("/api/trips/100/calculate-price?participants=2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.grandTotal").value(50.00));
+    }
+
+    @Test
+    @DisplayName("POST /api/trips s nevaljanim koordinatama znamenitosti vraća 400")
+    void createTrip_invalidLandmarkCoordinates_returns400() throws Exception {
+        String jsonPayload = """
+          {
+              "title": "Zagreb Tour",
+              "description": "Historic tour",
+              "categoryId": 1,
+              "durationMinutes": 120,
+              "price": 30.00,
+              "maxParticipants": 15,
+              "landmarks": [
+                  {
+                      "name": "Katedrala",
+                      "description": "Opis",
+                      "latitude": 95.0,
+                      "longitude": 15.9
+                  }
+              ]
+          }
+          """;
+
+        mockMvc.perform(post("/api/trips")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonPayload))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(tripService);
+    }
+
+    @Test
+    @DisplayName("PUT /api/trips/{id} s nevaljanim koordinatama znamenitosti vraća 400")
+    void updateTrip_invalidLandmarkCoordinates_returns400() throws Exception {
+        String jsonPayload = """
+          {
+              "title": "Zagreb Tour",
+              "landmarks": [
+                  {
+                      "name": "Katedrala",
+                      "description": "Opis",
+                      "latitude": 45.8,
+                      "longitude": 200.0
+                  }
+              ]
+          }
+          """;
+
+        mockMvc.perform(put("/api/trips/100")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonPayload))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(tripService);
     }
 }

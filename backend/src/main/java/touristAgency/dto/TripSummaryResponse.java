@@ -28,6 +28,8 @@ public class TripSummaryResponse {
     private Integer requiredGuideCount;
     private String location; // Naziv glavne lokacije (npr. "Zagreb, Croatia")
     private String departurePoint; // Mjesto polaska (npr. "Ban Jelačić Square")
+    private BigDecimal latitude;
+    private BigDecimal longitude;
     private boolean active;
     private List<String> additionalServices;
     private List<Long> additionalServiceIds;
