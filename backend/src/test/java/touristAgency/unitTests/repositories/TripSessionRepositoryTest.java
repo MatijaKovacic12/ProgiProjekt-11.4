@@ -131,4 +131,12 @@ public class TripSessionRepositoryTest extends RepositoryTestBase {
 
         assertTrue(tripSessions.findUpcomingActive(now).isEmpty());
     }
+
+    @Test
+    void findByTripIdAndActiveTrueAndStartTimeAfter_returnsOnlyFutureActiveSessions() {
+        List<Long> ids = tripSessions
+                .findByTripIdAndActiveTrueAndStartTimeAfterOrderByStartTimeAsc(trip.getId(), now)
+                .stream().map(TripSession::getId).toList();
+        assertEquals(List.of(upcoming.getId()), ids);
+    }
 }
