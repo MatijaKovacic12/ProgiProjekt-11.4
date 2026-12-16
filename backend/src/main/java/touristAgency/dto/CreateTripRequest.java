@@ -13,6 +13,9 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+
 @Data
 @Builder
 @NoArgsConstructor
@@ -47,6 +50,14 @@ public class CreateTripRequest {
     private String departurePoint;
     private String poiCoordinates;
 
+    @DecimalMin(value = "-90.0", message = "Latitude must be between -90 and 90")
+    @DecimalMax(value = "90.0", message = "Latitude must be between -90 and 90")
+    private BigDecimal latitude;
+
+    @DecimalMin(value = "-180.0", message = "Longitude must be between -180 and 180")
+    @DecimalMax(value = "180.0", message = "Longitude must be between -180 and 180")
+    private BigDecimal longitude;
+
     @Builder.Default
     private List<Long> additionalServiceIds = new ArrayList<>();
 
@@ -57,7 +68,7 @@ public class CreateTripRequest {
     private List<OffsetDateTime> scheduledTimeSlots = new ArrayList<>();
 
     @Builder.Default
-    private List<LandmarkRequest> landmarks = new ArrayList<>();
+    private List<@Valid LandmarkRequest> landmarks = new ArrayList<>();
 
     // Pomoćne metode koje ujednačavaju polja (jer frontend ponekad pošalje 'title', a ponekad 'name')
     public String resolveName() {
