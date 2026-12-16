@@ -16,6 +16,7 @@ public interface TripSessionRepository extends JpaRepository<TripSession, Long> 
     List<TripSession> findByTripIdOrderByStartTimeAsc(Long tripId);
 
     List<TripSession> findByTripIdAndActiveTrueOrderByStartTimeAsc(Long tripId);
+    List<TripSession> findByTripIdAndActiveTrueAndStartTimeAfterOrderByStartTimeAsc(Long tripId, OffsetDateTime now);
 
     boolean existsByTripIdAndStartTimeAndActiveTrue(Long tripId, OffsetDateTime startTime);
 

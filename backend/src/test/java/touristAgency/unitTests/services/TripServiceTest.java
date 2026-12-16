@@ -141,7 +141,7 @@ class TripServiceTest {
                 .thenReturn(Optional.of(testMainLocation));
         when(locationRepository.findFirstByTripIdAndType(100L, LocationType.DEPARTURE))
                 .thenReturn(Optional.of(testDepartureLocation));
-        when(tripSessionRepository.findByTripIdAndActiveTrueOrderByStartTimeAsc(100L))
+        when(tripSessionRepository.findByTripIdAndActiveTrueAndStartTimeAfterOrderByStartTimeAsc(eq(100L), any(OffsetDateTime.class)))
                 .thenReturn(Collections.emptyList());
 
         List<TripSummaryResponse> result = tripService.getAllTrips();
@@ -168,7 +168,7 @@ class TripServiceTest {
                 .thenReturn(Optional.of(testMainLocation));
         when(locationRepository.findFirstByTripIdAndType(100L, LocationType.DEPARTURE))
                 .thenReturn(Optional.of(testDepartureLocation));
-        when(tripSessionRepository.findByTripIdAndActiveTrueOrderByStartTimeAsc(100L))
+        when(tripSessionRepository.findByTripIdAndActiveTrueAndStartTimeAfterOrderByStartTimeAsc(eq(100L), any(OffsetDateTime.class)))
                 .thenReturn(Collections.emptyList());
 
         Page<TripSummaryResponse> result = tripService.getTripsPage(pageable);
@@ -238,7 +238,7 @@ class TripServiceTest {
                 .thenReturn(Optional.of(testMainLocation));
         when(locationRepository.findFirstByTripIdAndType(100L, LocationType.DEPARTURE))
                 .thenReturn(Optional.of(testDepartureLocation));
-        when(tripSessionRepository.findByTripIdAndActiveTrueOrderByStartTimeAsc(100L))
+        when(tripSessionRepository.findByTripIdAndActiveTrueAndStartTimeAfterOrderByStartTimeAsc(eq(100L), any(OffsetDateTime.class)))
                 .thenReturn(Collections.emptyList());
 
         Page<TripSummaryResponse> result = tripService.searchTripsPage(criteria, pageable);
@@ -322,7 +322,7 @@ class TripServiceTest {
                 .thenReturn(Optional.of(testMainLocation));
         when(locationRepository.findFirstByTripIdAndType(100L, LocationType.DEPARTURE))
                 .thenReturn(Optional.of(testDepartureLocation));
-        when(tripSessionRepository.findByTripIdAndActiveTrueOrderByStartTimeAsc(100L))
+        when(tripSessionRepository.findByTripIdAndActiveTrueAndStartTimeAfterOrderByStartTimeAsc(eq(100L), any(OffsetDateTime.class)))
                 .thenReturn(List.of(session));
 
 

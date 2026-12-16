@@ -201,7 +201,7 @@ public class TripService {
                 .map(tripMapper::toAdditionalServiceResponse)
                 .collect(Collectors.toList());
 
-        List<TripSession> sessions = tripSessionRepository.findByTripIdAndActiveTrueOrderByStartTimeAsc(id);
+        List<TripSession> sessions = tripSessionRepository.findByTripIdAndActiveTrueAndStartTimeAfterOrderByStartTimeAsc(id, OffsetDateTime.now());
         List<TripSessionResponse> sessionResponses = sessions.stream()
                 .map(s -> {
                     long booked = reservationRepository.sumBookedSeats(s.getId());
@@ -437,7 +437,7 @@ public class TripService {
         Trip trip = tripRepository.findById(tripId)
                 .orElseThrow(() -> new ResourceNotFoundException("Trip with id " + tripId + " not found"));
 
-        List<TripSession> sessions = tripSessionRepository.findByTripIdAndActiveTrueOrderByStartTimeAsc(tripId);
+        List<TripSession> sessions = tripSessionRepository.findByTripIdAndActiveTrueAndStartTimeAfterOrderByStartTimeAsc(tripId, OffsetDateTime.now());
         return sessions.stream()
                 .map(s -> {
                     long booked = reservationRepository.sumBookedSeats(s.getId());
@@ -580,7 +580,7 @@ public class TripService {
                 .map(Location::getName)
                 .orElse(null);
 
-        List<TripSession> sessions = tripSessionRepository.findByTripIdAndActiveTrueOrderByStartTimeAsc(trip.getId());
+        List<TripSession> sessions = tripSessionRepository.findByTripIdAndActiveTrueAndStartTimeAfterOrderByStartTimeAsc(trip.getId(), OffsetDateTime.now());
         List<String> timeSlots = sessions.stream()
                 .map(s -> s.getStartTime() != null ? s.getStartTime().toString() : "")
                 .collect(Collectors.toList());
