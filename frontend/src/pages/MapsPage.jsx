@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react'
 import { getReservationLandmarks } from '../api/reservationClient.js'
 import MapView from '../components/map/MapView'
@@ -45,16 +46,9 @@ function MapsPage({ reservationId }) {
   }, [reservationId])
 
   return (
-    <div className="page-container">
-      <div style={{ marginBottom: '1rem' }}>
-        <h2 style={{ margin: '0 0 0.4rem 0' }}>Trip Map</h2>
-        <p style={{ margin: 0, color: '#64748b' }}>
-          Explore the landmarks included in your reserved trip.
-        </p>
-      </div>
-
+    <div className="maps-page">
       {loading ? (
-        <p>Loading landmarks...</p>
+        <p className="maps-message">Loading landmarks...</p>
       ) : error ? (
         <div className="error-banner" role="alert">
           {error}
@@ -62,20 +56,12 @@ function MapsPage({ reservationId }) {
       ) : (
         <>
           {locations.length === 0 && (
-            <p style={{ color: '#64748b', marginBottom: '1rem' }}>
+            <p className="maps-message">
               This trip does not have any landmarks yet.
             </p>
           )}
 
-          <div
-            style={{
-              width: '100%',
-              height: 'calc(100vh - 200px)',
-              minHeight: '400px',
-              borderRadius: '12px',
-              overflow: 'hidden',
-            }}
-          >
+          <div className="maps-frame">
             <MapView locations={locations} />
           </div>
         </>
