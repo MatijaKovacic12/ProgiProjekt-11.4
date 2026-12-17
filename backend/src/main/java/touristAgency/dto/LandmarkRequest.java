@@ -4,6 +4,7 @@ import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -17,11 +18,14 @@ import java.math.BigDecimal;
 @AllArgsConstructor
 public class LandmarkRequest {
     @NotBlank(message = "Landmark name is required")
+    @Size(max = 200, message = "Landmark name must be at most 200 characters")
     private String name;
 
     @NotBlank(message = "Landmark description is required")
+    @Size(max = 1000, message = "Landmark description must be at most 1000 characters")
     private String description;
 
+    @Size(max = 1000, message = "Landmark significance must be at most 1000 characters")
     private String significance;
 
     @NotNull(message = "Latitude is required")

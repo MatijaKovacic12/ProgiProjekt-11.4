@@ -189,11 +189,10 @@ public class TripService {
             throw new ResourceNotFoundException("Trip with id " + id + " is not active");
         }
 
-        Location mainLoc = locationRepository.findFirstByTripIdAndType(id, LocationType.MAIN)
-                .orElse(null);
-        String mainLocName = mainLoc != null ? mainLoc.getName() : null;
-        BigDecimal latitude = mainLoc != null ? mainLoc.getLatitude() : null;
-        BigDecimal longitude = mainLoc != null ? mainLoc.getLongitude() : null;
+        Optional<Location> mainLocation = locationRepository.findFirstByTripIdAndType(id, LocationType.MAIN);
+        String mainLocName = mainLocation.map(Location::getName).orElse(null);
+        BigDecimal latitude = mainLocation.map(Location::getLatitude).orElse(null);
+        BigDecimal longitude = mainLocation.map(Location::getLongitude).orElse(null);
 
         String departurePoint = locationRepository.findFirstByTripIdAndType(id, LocationType.DEPARTURE)
                 .map(Location::getName)
@@ -218,242 +217,282 @@ public class TripService {
                 .collect(Collectors.toList());
 
         return tripMapper.toDetailsResponse(trip, mainLocName, departurePoint, latitude, longitude, services, sessionResponses, landmarks);
+
     }
 
 
-    public TripDetailsResponse createTrip(CreateTripRequest request) {
-        validateCreateRequest(request);
 
-        Trip trip = new Trip();
+public TripDetailsResponse createTrip(CreateTripRequest request) {
+    validateCreateRequest(request);
+
+    String locationName = request.resolveLocationName();
+    boolean hasLocation = notBlank(locationName) || notBlank(request.getDeparturePoint());
+
+    // Koordinate se provjeravaju prije spremanja izleta.
+    BigDecimal[] coords = resolveCoordinates(
+            request.getLatitude(),
+            request.getLongitude(),
+            request.getPoiCoordinates()
+    );
+
+    if (hasLocation && coords == null) {
+        throw new BadRequestException(
+                "Coordinates (latitude and longitude) are required for the trip location"
+        );
+    }
+
+    List<Location> landmarkEntities = buildLandmarks(request.getLandmarks());
+
+    Trip trip = new Trip();
+    trip.setName(request.resolveName());
+    trip.setDescription(request.getDescription());
+
+    Category category = resolveCategory(request.getCategoryId(), request.getActivityCategory());
+    trip.setCategory(category);
+
+    Integer duration = request.getDurationMinutes();
+    if (duration == null && request.getDuration() != null) {
+        duration = tripMapper.parseDurationToMinutes(request.getDuration());
+    }
+    if (duration == null || duration <= 0) {
+        duration = 60;
+    }
+    trip.setDurationMinutes(duration);
+
+    trip.setPrice(request.getPrice());
+    trip.setMaxParticipants(request.getMaxParticipants());
+    trip.setRequiredGuides(request.resolveRequiredGuides());
+    trip.setActive(true);
+
+    Set<AdditionalService> services = resolveAdditionalServices(
+            request.getAdditionalServiceIds(),
+            request.getAdditionalServices()
+    );
+    trip.setAdditionalServices(services);
+
+    Trip savedTrip = tripRepository.save(trip);
+
+    if (notBlank(locationName)) {
+        Location mainLoc = new Location();
+        mainLoc.setName(locationName);
+        mainLoc.setDescription(locationName);
+        mainLoc.setSignificance("Main location");
+        mainLoc.setLatitude(coords[0]);
+        mainLoc.setLongitude(coords[1]);
+        mainLoc.setType(LocationType.MAIN);
+        mainLoc.setTrip(savedTrip);
+        locationRepository.save(mainLoc);
+    }
+
+    if (notBlank(request.getDeparturePoint())) {
+        Location depLoc = new Location();
+        depLoc.setName(request.getDeparturePoint());
+        depLoc.setDescription(request.getDeparturePoint());
+        depLoc.setSignificance("Departure point");
+        depLoc.setLatitude(coords[0]);
+        depLoc.setLongitude(coords[1]);
+        depLoc.setType(LocationType.DEPARTURE);
+        depLoc.setTrip(savedTrip);
+        locationRepository.save(depLoc);
+    }
+
+    // Spremanje prethodno validiranih znamenitosti.
+    for (Location lm : landmarkEntities) {
+        lm.setTrip(savedTrip);
+        locationRepository.save(lm);
+    }
+
+    if (request.getScheduledTimeSlots() != null) {
+        for (OffsetDateTime slotTime : request.getScheduledTimeSlots()) {
+            if (slotTime != null) {
+                TripSession session = new TripSession();
+                session.setTrip(savedTrip);
+                session.schedule(slotTime);
+                session.setActive(true);
+                tripSessionRepository.save(session);
+            }
+        }
+    }
+
+    return getTripById(savedTrip.getId());
+}
+
+
+
+
+public TripDetailsResponse updateTrip(Long id, UpdateTripRequest request) {
+    Trip trip = tripRepository.findById(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Trip with id " + id + " not found"));
+
+    if (!trip.isActive()) {
+        throw new ResourceNotFoundException("Cannot update an inactive or deleted trip");
+    }
+
+    // Sve što može biti nevaljano provjerava se prije prve izmjene.
+    BigDecimal[] coords = resolveCoordinates(
+            request.getLatitude(),
+            request.getLongitude(),
+            request.getPoiCoordinates()
+    );
+
+    List<Location> newLandmarks = request.getLandmarks() != null
+            ? buildLandmarks(request.getLandmarks())
+            : null;
+
+    if (request.resolveName() != null) {
         trip.setName(request.resolveName());
+    }
+    if (request.getDescription() != null) {
         trip.setDescription(request.getDescription());
-
+    }
+    if (request.getCategoryId() != null || request.getActivityCategory() != null) {
         Category category = resolveCategory(request.getCategoryId(), request.getActivityCategory());
         trip.setCategory(category);
+    }
 
-        Integer duration = request.getDurationMinutes();
-        if (duration == null && request.getDuration() != null) {
-            duration = tripMapper.parseDurationToMinutes(request.getDuration());
-        }
-        if (duration == null || duration <= 0) {
-            duration = 60;
-        }
+    Integer duration = request.getDurationMinutes();
+    if (duration == null && request.getDuration() != null) {
+        duration = tripMapper.parseDurationToMinutes(request.getDuration());
+    }
+    if (duration != null && duration > 0) {
         trip.setDurationMinutes(duration);
+    }
 
+    if (request.getPrice() != null) {
         trip.setPrice(request.getPrice());
+    }
+    if (request.getMaxParticipants() != null) {
         trip.setMaxParticipants(request.getMaxParticipants());
+    }
+    if (request.resolveRequiredGuides() != null) {
         trip.setRequiredGuides(request.resolveRequiredGuides());
-        trip.setActive(true);
+    }
 
+    if ((request.getAdditionalServiceIds() != null && !request.getAdditionalServiceIds().isEmpty())
+            || (request.getAdditionalServices() != null && !request.getAdditionalServices().isEmpty())) {
         Set<AdditionalService> services = resolveAdditionalServices(
                 request.getAdditionalServiceIds(),
                 request.getAdditionalServices()
         );
         trip.setAdditionalServices(services);
+    }
 
-        String locationName = request.resolveLocationName();
-        boolean hasLocation = (locationName != null && !locationName.isBlank())
-                || (request.getDeparturePoint() != null && !request.getDeparturePoint().isBlank());
-        BigDecimal[] coords = resolveCoordinates(
-                request.getLatitude(),
-                request.getLongitude(),
-                request.getPoiCoordinates(),
-                hasLocation
-        );
+    Trip savedTrip = tripRepository.save(trip);
 
-        Trip savedTrip = tripRepository.save(trip);
+    String locationName = request.resolveLocationName();
+    Optional<Location> mainLocOpt =
+            locationRepository.findFirstByTripIdAndType(id, LocationType.MAIN);
 
-        if (locationName != null && !locationName.isBlank()) {
-            Location mainLoc = new Location();
+    // Ažuriranje ili stvaranje glavne lokacije.
+    if (mainLocOpt.isPresent()) {
+        Location mainLoc = mainLocOpt.get();
+
+        if (notBlank(locationName)) {
             mainLoc.setName(locationName);
             mainLoc.setDescription(locationName);
-            mainLoc.setSignificance("Main location");
-            mainLoc.setLatitude(coords[0]);
-            mainLoc.setLongitude(coords[1]);
-            mainLoc.setType(LocationType.MAIN);
-            mainLoc.setTrip(savedTrip);
-            locationRepository.save(mainLoc);
         }
 
-        if (request.getDeparturePoint() != null && !request.getDeparturePoint().isBlank()) {
+        if (coords != null) {
+            mainLoc.setLatitude(coords[0]);
+            mainLoc.setLongitude(coords[1]);
+        }
+
+        if (notBlank(locationName) || coords != null) {
+            locationRepository.save(mainLoc);
+        }
+    } else if (notBlank(locationName)) {
+        if (coords == null) {
+            throw new BadRequestException(
+                    "Coordinates (latitude and longitude) are required for the main location"
+            );
+        }
+
+        Location mainLoc = new Location();
+        mainLoc.setName(locationName);
+        mainLoc.setDescription(locationName);
+        mainLoc.setSignificance("Main location");
+        mainLoc.setLatitude(coords[0]);
+        mainLoc.setLongitude(coords[1]);
+        mainLoc.setType(LocationType.MAIN);
+        mainLoc.setTrip(savedTrip);
+
+        locationRepository.save(mainLoc);
+        mainLocOpt = Optional.of(mainLoc);
+    }
+
+    // Ažuriranje ili stvaranje mjesta polaska.
+    Optional<Location> depLocOpt =
+            locationRepository.findFirstByTripIdAndType(id, LocationType.DEPARTURE);
+
+    if (notBlank(request.getDeparturePoint())) {
+        if (depLocOpt.isPresent()) {
+            Location depLoc = depLocOpt.get();
+            depLoc.setName(request.getDeparturePoint());
+            depLoc.setDescription(request.getDeparturePoint());
+
+            if (coords != null) {
+                depLoc.setLatitude(coords[0]);
+                depLoc.setLongitude(coords[1]);
+            }
+
+            locationRepository.save(depLoc);
+        } else {
+            // Ako koordinate nisu zadane, koristi koordinate glavne lokacije.
+            BigDecimal[] depCoords = coords;
+
+            if (depCoords == null && mainLocOpt.isPresent()) {
+                Location mainLoc = mainLocOpt.get();
+
+                if (mainLoc.getLatitude() != null && mainLoc.getLongitude() != null) {
+                    depCoords = new BigDecimal[]{
+                            mainLoc.getLatitude(),
+                            mainLoc.getLongitude()
+                    };
+                }
+            }
+
+            if (depCoords == null) {
+                throw new BadRequestException(
+                        "Coordinates (latitude and longitude) are required for the departure point"
+                );
+            }
+
             Location depLoc = new Location();
             depLoc.setName(request.getDeparturePoint());
             depLoc.setDescription(request.getDeparturePoint());
             depLoc.setSignificance("Departure point");
-            depLoc.setLatitude(coords[0]);
-            depLoc.setLongitude(coords[1]);
+            depLoc.setLatitude(depCoords[0]);
+            depLoc.setLongitude(depCoords[1]);
             depLoc.setType(LocationType.DEPARTURE);
             depLoc.setTrip(savedTrip);
             locationRepository.save(depLoc);
         }
-
-        if (request.getLandmarks() != null) {
-            for (LandmarkRequest lmReq : request.getLandmarks()) {
-                Location lm = new Location();
-                lm.setName(lmReq.getName());
-                lm.setDescription(lmReq.getDescription());
-                lm.setSignificance(lmReq.getSignificance());
-                lm.setLatitude(lmReq.getLatitude());
-                lm.setLongitude(lmReq.getLongitude());
-                lm.setType(LocationType.LANDMARK);
-                lm.setTrip(savedTrip);
-                locationRepository.save(lm);
-            }
-        }
-
-        if (request.getScheduledTimeSlots() != null) {
-            for (OffsetDateTime slotTime : request.getScheduledTimeSlots()) {
-                if (slotTime != null) {
-                    TripSession session = new TripSession();
-                    session.setTrip(savedTrip);
-                    session.schedule(slotTime);
-                    session.setActive(true);
-                    tripSessionRepository.save(session);
-                }
-            }
-        }
-
-        return getTripById(savedTrip.getId());
+    } else if (coords != null && depLocOpt.isPresent()) {
+        // Ako se promijene koordinate, ažuriraj i postojeće mjesto polaska.
+        Location depLoc = depLocOpt.get();
+        depLoc.setLatitude(coords[0]);
+        depLoc.setLongitude(coords[1]);
+        locationRepository.save(depLoc);
     }
 
+    // null znači da se znamenitosti ne mijenjaju;
+    // prazna lista znači da se brišu sve postojeće znamenitosti.
+    if (newLandmarks != null) {
+        List<Location> oldLandmarks =
+                locationRepository.findByTripIdAndTypeOrderByNameAsc(id, LocationType.LANDMARK);
 
-    public TripDetailsResponse updateTrip(Long id, UpdateTripRequest request) {
-        Trip trip = tripRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Trip with id " + id + " not found"));
+        savedTrip.getLocations().removeAll(oldLandmarks);
+        locationRepository.deleteAll(oldLandmarks);
 
-        if (!trip.isActive()) {
-            throw new ResourceNotFoundException("Cannot update an inactive or deleted trip");
+        for (Location lm : newLandmarks) {
+            lm.setTrip(savedTrip);
+            locationRepository.save(lm);
         }
-
-        BigDecimal[] coords = resolveCoordinates(
-                request.getLatitude(),
-                request.getLongitude(),
-                request.getPoiCoordinates(),
-                false
-        );
-
-        if (request.resolveName() != null) {
-            trip.setName(request.resolveName());
-        }
-        if (request.getDescription() != null) {
-            trip.setDescription(request.getDescription());
-        }
-        if (request.getCategoryId() != null || request.getActivityCategory() != null) {
-            Category category = resolveCategory(request.getCategoryId(), request.getActivityCategory());
-            trip.setCategory(category);
-        }
-
-        Integer duration = request.getDurationMinutes();
-        if (duration == null && request.getDuration() != null) {
-            duration = tripMapper.parseDurationToMinutes(request.getDuration());
-        }
-        if (duration != null && duration > 0) {
-            trip.setDurationMinutes(duration);
-        }
-
-        if (request.getPrice() != null) {
-            trip.setPrice(request.getPrice());
-        }
-        if (request.getMaxParticipants() != null) {
-            trip.setMaxParticipants(request.getMaxParticipants());
-        }
-        if (request.resolveRequiredGuides() != null) {
-            trip.setRequiredGuides(request.resolveRequiredGuides());
-        }
-
-        if ((request.getAdditionalServiceIds() != null && !request.getAdditionalServiceIds().isEmpty())
-                || (request.getAdditionalServices() != null && !request.getAdditionalServices().isEmpty())) {
-            Set<AdditionalService> services = resolveAdditionalServices(
-                    request.getAdditionalServiceIds(),
-                    request.getAdditionalServices()
-            );
-            trip.setAdditionalServices(services);
-        }
-
-        Trip savedTrip = tripRepository.save(trip);
-
-        String locationName = request.resolveLocationName();
-        Optional<Location> mainLocOpt = locationRepository.findFirstByTripIdAndType(id, LocationType.MAIN);
-        if (locationName != null && !locationName.isBlank()) {
-            if (mainLocOpt.isPresent()) {
-                Location mainLoc = mainLocOpt.get();
-                mainLoc.setName(locationName);
-                mainLoc.setDescription(locationName);
-                if (coords != null) {
-                    mainLoc.setLatitude(coords[0]);
-                    mainLoc.setLongitude(coords[1]);
-                }
-                locationRepository.save(mainLoc);
-            } else {
-                if (coords == null) {
-                    throw new BadRequestException("Coordinates (latitude and longitude) are required");
-                }
-                Location mainLoc = new Location();
-                mainLoc.setName(locationName);
-                mainLoc.setDescription(locationName);
-                mainLoc.setSignificance("Main location");
-                mainLoc.setLatitude(coords[0]);
-                mainLoc.setLongitude(coords[1]);
-                mainLoc.setType(LocationType.MAIN);
-                mainLoc.setTrip(savedTrip);
-                locationRepository.save(mainLoc);
-            }
-        } else if (coords != null && mainLocOpt.isPresent()) {
-            Location mainLoc = mainLocOpt.get();
-            mainLoc.setLatitude(coords[0]);
-            mainLoc.setLongitude(coords[1]);
-            locationRepository.save(mainLoc);
-        }
-
-        Optional<Location> depLocOpt = locationRepository.findFirstByTripIdAndType(id, LocationType.DEPARTURE);
-        if (request.getDeparturePoint() != null && !request.getDeparturePoint().isBlank()) {
-            if (depLocOpt.isPresent()) {
-                Location depLoc = depLocOpt.get();
-                depLoc.setName(request.getDeparturePoint());
-                depLoc.setDescription(request.getDeparturePoint());
-                if (coords != null) {
-                    depLoc.setLatitude(coords[0]);
-                    depLoc.setLongitude(coords[1]);
-                }
-                locationRepository.save(depLoc);
-            } else {
-                if (coords == null) {
-                    throw new BadRequestException("Coordinates (latitude and longitude) are required");
-                }
-                Location depLoc = new Location();
-                depLoc.setName(request.getDeparturePoint());
-                depLoc.setDescription(request.getDeparturePoint());
-                depLoc.setSignificance("Departure point");
-                depLoc.setLatitude(coords[0]);
-                depLoc.setLongitude(coords[1]);
-                depLoc.setType(LocationType.DEPARTURE);
-                depLoc.setTrip(savedTrip);
-                locationRepository.save(depLoc);
-            }
-        } else if (coords != null && depLocOpt.isPresent()) {
-            Location depLoc = depLocOpt.get();
-            depLoc.setLatitude(coords[0]);
-            depLoc.setLongitude(coords[1]);
-            locationRepository.save(depLoc);
-        }
-
-        if (request.getLandmarks() != null) {
-            locationRepository.deleteByTripIdAndType(id, LocationType.LANDMARK);
-            for (LandmarkRequest lmReq : request.getLandmarks()) {
-                Location lm = new Location();
-                lm.setName(lmReq.getName());
-                lm.setDescription(lmReq.getDescription());
-                lm.setSignificance(lmReq.getSignificance());
-                lm.setLatitude(lmReq.getLatitude());
-                lm.setLongitude(lmReq.getLongitude());
-                lm.setType(LocationType.LANDMARK);
-                lm.setTrip(savedTrip);
-                locationRepository.save(lm);
-            }
-        }
-
-        return getTripById(savedTrip.getId());
     }
+
+    return getTripById(savedTrip.getId());
+}
+
 
 
     public void deleteTrip(Long id) {
@@ -622,24 +661,32 @@ public class TripService {
                 .build();
     }
 
-    private TripSummaryResponse mapToSummaryResponse(Trip trip) {
-        Location mainLoc = locationRepository.findFirstByTripIdAndType(trip.getId(), LocationType.MAIN)
-                .orElse(null);
-        String mainLocName = mainLoc != null ? mainLoc.getName() : null;
-        BigDecimal latitude = mainLoc != null ? mainLoc.getLatitude() : null;
-        BigDecimal longitude = mainLoc != null ? mainLoc.getLongitude() : null;
 
-        String departure = locationRepository.findFirstByTripIdAndType(trip.getId(), LocationType.DEPARTURE)
-                .map(Location::getName)
-                .orElse(null);
+private TripSummaryResponse mapToSummaryResponse(Trip trip) {
+    Optional<Location> mainLocation =
+            locationRepository.findFirstByTripIdAndType(trip.getId(), LocationType.MAIN);
 
-        List<TripSession> sessions = tripSessionRepository.findByTripIdAndActiveTrueAndStartTimeAfterOrderByStartTimeAsc(trip.getId(), OffsetDateTime.now());
-        List<String> timeSlots = sessions.stream()
-                .map(s -> s.getStartTime() != null ? s.getStartTime().toString() : "")
-                .collect(Collectors.toList());
+    String mainLocName = mainLocation.map(Location::getName).orElse(null);
+    BigDecimal latitude = mainLocation.map(Location::getLatitude).orElse(null);
+    BigDecimal longitude = mainLocation.map(Location::getLongitude).orElse(null);
 
-        return tripMapper.toSummaryResponse(trip, mainLocName, departure, latitude, longitude, timeSlots);
-    }
+    String departure = locationRepository.findFirstByTripIdAndType(trip.getId(), LocationType.DEPARTURE)
+            .map(Location::getName)
+            .orElse(null);
+
+    List<TripSession> sessions =
+            tripSessionRepository.findByTripIdAndActiveTrueAndStartTimeAfterOrderByStartTimeAsc(
+                    trip.getId(), OffsetDateTime.now()
+            );
+
+    List<String> timeSlots = sessions.stream()
+            .map(s -> s.getStartTime() != null ? s.getStartTime().toString() : "")
+            .collect(Collectors.toList());
+
+    return tripMapper.toSummaryResponse(
+            trip, mainLocName, departure, latitude, longitude, timeSlots
+    );
+}
 
     private void validateCreateRequest(CreateTripRequest request) {
         if (request == null) {
@@ -692,54 +739,83 @@ public class TripService {
         return services;
     }
 
-    private BigDecimal[] resolveCoordinates(BigDecimal latitude, BigDecimal longitude, String poiCoordinates, boolean required) {
+    private static boolean notBlank(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private static final BigDecimal MAX_LAT = new BigDecimal("90");
+    private static final BigDecimal MAX_LON = new BigDecimal("180");
+
+    /**
+     * Koordinate iz zahtjeva: latitude + longitude, a ako njih nema, zastarjeli tekst "lat, lon".
+     * Vraća null kad koordinate uopće nisu zadane. Neispravan format, samo jedna vrijednost ili vrijednost izvan
+     * raspona (lat [-90, 90], lon [-180, 180]) odbijaju se s BadRequestException; nikad se ne koristi zadana vrijednost.
+     */
+    private BigDecimal[] resolveCoordinates(BigDecimal latitude, BigDecimal longitude, String poiCoordinates) {
         if (latitude != null || longitude != null) {
             if (latitude == null || longitude == null) {
                 throw new BadRequestException("Both latitude and longitude must be provided");
             }
-            validateCoordinatesRange(latitude, longitude);
-            return new BigDecimal[]{latitude, longitude};
+            return validatedCoordinates(latitude, longitude);
         }
-
-        if (poiCoordinates != null && !poiCoordinates.isBlank()) {
-            return parseCoordinates(poiCoordinates);
+        if (poiCoordinates == null || poiCoordinates.isBlank()) {
+            return null;
         }
-
-        if (required) {
-            throw new BadRequestException("Coordinates (latitude and longitude) are required");
-        }
-        return null;
+        return parseCoordinates(poiCoordinates);
     }
 
     private BigDecimal[] parseCoordinates(String poiCoordinates) {
-        if (poiCoordinates == null || poiCoordinates.isBlank()) {
-            throw new BadRequestException("Coordinates cannot be empty");
-        }
-
-        String[] parts = poiCoordinates.split(",");
+        String[] parts = poiCoordinates.split(",", -1);
         if (parts.length != 2) {
-            throw new BadRequestException("Invalid coordinates format. Expected 'latitude, longitude'");
+            throw new BadRequestException("Coordinates must be in the format 'latitude, longitude'");
         }
-
-        BigDecimal lat;
-        BigDecimal lon;
         try {
-            lat = new BigDecimal(parts[0].trim());
-            lon = new BigDecimal(parts[1].trim());
+            return validatedCoordinates(new BigDecimal(parts[0].trim()), new BigDecimal(parts[1].trim()));
         } catch (NumberFormatException e) {
-            throw new BadRequestException("Coordinates must be valid numbers");
+            throw new BadRequestException("Coordinates must be numbers in the format 'latitude, longitude'");
         }
-
-        validateCoordinatesRange(lat, lon);
-        return new BigDecimal[]{lat, lon};
     }
 
-    private void validateCoordinatesRange(BigDecimal lat, BigDecimal lon) {
-        if (lat.compareTo(new BigDecimal("-90")) < 0 || lat.compareTo(new BigDecimal("90")) > 0) {
+    private BigDecimal[] validatedCoordinates(BigDecimal latitude, BigDecimal longitude) {
+        if (latitude.abs().compareTo(MAX_LAT) > 0) {
             throw new BadRequestException("Latitude must be between -90 and 90");
         }
-        if (lon.compareTo(new BigDecimal("-180")) < 0 || lon.compareTo(new BigDecimal("180")) > 0) {
+        if (longitude.abs().compareTo(MAX_LON) > 0) {
             throw new BadRequestException("Longitude must be between -180 and 180");
         }
+        return new BigDecimal[]{latitude, longitude};
+    }
+
+    /** Pretvara zahtjeve u znamenitosti (LANDMARK); provjerava obavezna polja i koordinate. */
+    private List<Location> buildLandmarks(List<LandmarkRequest> requests) {
+        List<Location> result = new ArrayList<>();
+        if (requests == null) {
+            return result;
+        }
+        for (LandmarkRequest req : requests) {
+            if (req == null) {
+                throw new BadRequestException("Landmark must not be empty");
+            }
+            if (!notBlank(req.getName())) {
+                throw new BadRequestException("Landmark name is required");
+            }
+            if (!notBlank(req.getDescription())) {
+                throw new BadRequestException("Landmark description is required for '" + req.getName() + "'");
+            }
+            if (req.getLatitude() == null || req.getLongitude() == null) {
+                throw new BadRequestException("Landmark '" + req.getName() + "' needs both latitude and longitude");
+            }
+            BigDecimal[] c = validatedCoordinates(req.getLatitude(), req.getLongitude());
+
+            Location lm = new Location();
+            lm.setName(req.getName().trim());
+            lm.setDescription(req.getDescription().trim());
+            lm.setSignificance(notBlank(req.getSignificance()) ? req.getSignificance().trim() : null);
+            lm.setLatitude(c[0]);
+            lm.setLongitude(c[1]);
+            lm.setType(LocationType.LANDMARK);
+            result.add(lm);
+        }
+        return result;
     }
 }

@@ -2,6 +2,13 @@ import { useState, useEffect } from 'react';
 import { getCategories, getAdditionalServices } from '../api/catalogClient.js';
 import AdminReservations from '../components/AdminReservations.jsx';
 import AdminTourSessions from '../components/AdminTourSessions.jsx';
+import TripLandmarksEditor from '../components/TripLandmarksEditor.jsx';
+import {
+  validateTripForm,
+  landmarksToPayload,
+  landmarksFromDetails,
+  parseCoordinate,
+} from '../tripFormValidation.js';
 import { countAffectedByTripDeletion } from '../api/reservationClient.js';
 import { getTripsPage, getTripById, createTrip, updateTrip, deleteTrip } from '../api/tripClient.js';
 
@@ -91,12 +98,15 @@ const [catalogError, setCatalogError] = useState(null);
     price: '',
     maxParticipants: '',
     requiredGuideCount: 1,
+    location: '',
     latitude: '',
     longitude: '',
     scheduledTimeSlots: [],
     additionalServiceIds: [],
     landmarks: [],
   });
+  const [saving, setSaving] = useState(false);
+  const [openingEdit, setOpeningEdit] = useState(false);
 
   const [slotPicker, setSlotPicker] = useState({
     year: '2026',
@@ -118,6 +128,7 @@ const [catalogError, setCatalogError] = useState(null);
       price: 35,
       maxParticipants: 15,
       requiredGuideCount: 1,
+      location: 'Zagreb',
       latitude: '45.8131',
       longitude: '15.9775',
       scheduledTimeSlots: ['2026-11-20 10:00', '2026-11-27 10:00'],
@@ -131,50 +142,58 @@ const [catalogError, setCatalogError] = useState(null);
       hour: '10',
       minute: '00',
     });
+    setFormError('');
     setIsModalOpen(true);
   };
 
-  const handleOpenEditModal = async (tour) => {
-    setFormError('');
-    try {
-      const details = await getTripById(tour.id);
-      const existingSlots = Array.isArray(details.scheduledTimeSlots)
-        ? details.scheduledTimeSlots.map((s) => s.replace('T', ' ').slice(0, 16))
-        : [];
+  // Za uređivanje se dohvaćaju puni detalji izleta, a ne sažetak iz tablice.
+  const handleOpenEditModal = async (summary) => {
+    if (openingEdit) return;
+    setOpeningEdit(true);
 
-      setEditingTourId(details.id);
-      setFormData({
-        title: details.title || '',
-        description: details.description || '',
-        categoryId: details.categoryId != null ? String(details.categoryId) : '',
-        duration: details.duration || '',
-        departurePoint: details.departurePoint || '',
-        price: details.price ?? 0,
-        maxParticipants: details.maxParticipants ?? 10,
-        requiredGuideCount: details.requiredGuideCount || 1,
-        latitude: details.latitude != null ? String(details.latitude) : '',
-        longitude: details.longitude != null ? String(details.longitude) : '',
-        scheduledTimeSlots: existingSlots,
-        additionalServiceIds: (details.additionalServices || []).map((s) => s.id),
-        landmarks: (details.landmarks || []).map((lm) => ({
-          name: lm.name || '',
-          description: lm.description || '',
-          significance: lm.significance || '',
-          latitude: lm.latitude != null ? String(lm.latitude) : '',
-          longitude: lm.longitude != null ? String(lm.longitude) : '',
-        })),
-      });
-      setSlotPicker({
-        year: '2026',
-        month: '11',
-        day: '15',
-        hour: '10',
-        minute: '00',
-      });
-      setIsModalOpen(true);
+    let tour;
+    try {
+      tour = await getTripById(summary.id);
     } catch (err) {
-      alert(`Greška pri dohvaćanju detalja izleta: ${err.message}`);
+      alert(`Greška pri dohvaćanju izleta: ${err.message}`);
+      return;
+    } finally {
+      setOpeningEdit(false);
     }
+
+    const existingSlots = Array.isArray(tour.scheduledTimeSlots)
+      ? tour.scheduledTimeSlots.map((slot) => slot.replace('T', ' ').slice(0, 16))
+      : (typeof tour.scheduledTimeSlots === 'string'
+          ? tour.scheduledTimeSlots.split(',').map((slot) => slot.trim()).filter(Boolean)
+          : []);
+
+    setEditingTourId(tour.id);
+    setFormData({
+      title: tour.title || '',
+      description: tour.description || '',
+      categoryId: tour.categoryId != null ? String(tour.categoryId) : '',
+      duration: tour.duration || '',
+      departurePoint: tour.departurePoint || '',
+      price: tour.price ?? 0,
+      maxParticipants: tour.maxParticipants ?? 10,
+      requiredGuideCount: tour.requiredGuideCount || 1,
+      location: tour.location || '',
+      latitude: tour.latitude != null ? String(tour.latitude) : '',
+      longitude: tour.longitude != null ? String(tour.longitude) : '',
+      landmarks: landmarksFromDetails(tour.landmarks),
+      scheduledTimeSlots: existingSlots,
+      additionalServiceIds: (tour.additionalServices || []).map((service) => service.id),
+    });
+
+    setSlotPicker({
+      year: '2026',
+      month: '11',
+      day: '15',
+      hour: '10',
+      minute: '00',
+    });
+    setFormError('');
+    setIsModalOpen(true);
   };
 
   const handleCloseModal = () => {
@@ -213,78 +232,14 @@ const [catalogError, setCatalogError] = useState(null);
     });
   };
 
-  const handleAddLandmark = () => {
-    setFormData((prev) => ({
-      ...prev,
-      landmarks: [
-        ...prev.landmarks,
-        { name: '', description: '', significance: '', latitude: '', longitude: '' },
-      ],
-    }));
-  };
-
-  const handleLandmarkChange = (index, field, value) => {
-    setFormData((prev) => ({
-      ...prev,
-      landmarks: prev.landmarks.map((lm, i) =>
-        i === index ? { ...lm, [field]: value } : lm,
-      ),
-    }));
-  };
-
-  const handleRemoveLandmark = (index) => {
-    setFormData((prev) => ({
-      ...prev,
-      landmarks: prev.landmarks.filter((_, i) => i !== index),
-    }));
-  };
-
-  const validateCoordinates = (latStr, lonStr, label) => {
-    if (String(latStr).trim() === '' || String(lonStr).trim() === '') {
-      return `${label}: geografska širina i dužina su obavezne.`;
-    }
-    const lat = Number(latStr);
-    const lon = Number(lonStr);
-    if (Number.isNaN(lat) || lat < -90 || lat > 90) {
-      return `${label}: latitude mora biti broj između -90 i 90.`;
-    }
-    if (Number.isNaN(lon) || lon < -180 || lon > 180) {
-      return `${label}: longitude mora biti broj između -180 i 180.`;
-    }
-    return null;
-  };
-
   const handleSaveTour = async (e) => {
     e.preventDefault();
+    const validationError = validateTripForm(formData);
+    if (validationError) {
+      setFormError(validationError);
+      return;
+    }
     setFormError('');
-
-    if (!formData.title.trim()) {
-      setFormError('Naziv izleta je obavezan.');
-      return;
-    }
-    if (!formData.categoryId) {
-      setFormError('Odaberite kategoriju izleta.');
-      return;
-    }
-
-    const mainCoordError = validateCoordinates(formData.latitude, formData.longitude, 'Koordinate izleta');
-    if (mainCoordError) {
-      setFormError(mainCoordError);
-      return;
-    }
-
-    for (let i = 0; i < formData.landmarks.length; i += 1) {
-      const lm = formData.landmarks[i];
-      if (!lm.name.trim() || !lm.description.trim()) {
-        setFormError(`Znamenitost #${i + 1}: naziv i opis su obavezni.`);
-        return;
-      }
-      const lmCoordError = validateCoordinates(lm.latitude, lm.longitude, `Znamenitost #${i + 1}`);
-      if (lmCoordError) {
-        setFormError(lmCoordError);
-        return;
-      }
-    }
 
     const formattedSlots = formData.scheduledTimeSlots
       .map((slot) => {
@@ -303,25 +258,20 @@ const [catalogError, setCatalogError] = useState(null);
       description: formData.description.trim(),
       categoryId: Number(formData.categoryId),
       duration: formData.duration,
-      location: formData.departurePoint ? formData.departurePoint.split(',')[0].trim() : 'Zagreb',
+      location: formData.location.trim(),
       departurePoint: formData.departurePoint.trim(),
       price: Number(formData.price) || 0,
       maxParticipants: Number(formData.maxParticipants) || 1,
       requiredGuideCount: Number(formData.requiredGuideCount) || 1,
       requiredGuides: Number(formData.requiredGuideCount) || 1,
-      latitude: Number(formData.latitude),
-      longitude: Number(formData.longitude),
+      latitude: parseCoordinate(formData.latitude),
+      longitude: parseCoordinate(formData.longitude),
       scheduledTimeSlots: formattedSlots,
       additionalServiceIds: formData.additionalServiceIds,
-      landmarks: formData.landmarks.map((lm) => ({
-        name: lm.name.trim(),
-        description: lm.description.trim(),
-        significance: lm.significance.trim(),
-        latitude: Number(lm.latitude),
-        longitude: Number(lm.longitude),
-      })),
+      landmarks: landmarksToPayload(formData.landmarks),
     };
 
+    setSaving(true);
     try {
       if (editingTourId) {
         await updateTrip(editingTourId, payload);
@@ -331,7 +281,10 @@ const [catalogError, setCatalogError] = useState(null);
       reloadTours();
       handleCloseModal();
     } catch (err) {
+      // Poruka s backenda prikazuje se u formi, a forma ostaje otvorena.
       setFormError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -451,6 +404,7 @@ const [catalogError, setCatalogError] = useState(null);
                         type="button"
                         className="btn btn-sm btn-secondary"
                         onClick={() => handleOpenEditModal(tour)}
+                        disabled={openingEdit}
                       >
                         Edit
                       </button>
@@ -536,9 +490,9 @@ const [catalogError, setCatalogError] = useState(null);
               </button>
             </div>
 
-            <form onSubmit={handleSaveTour}>
+            <form onSubmit={handleSaveTour} noValidate>
               <div className="modal-body">
-                  {formError && <div className="error-banner">{formError}</div>}
+                {formError && <div className="error-banner" role="alert">{formError}</div>}
                 <div>
                   <label className="form-label" htmlFor="field-tour-title">
                     Tour Title *
@@ -610,6 +564,21 @@ const [catalogError, setCatalogError] = useState(null);
                       required
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="form-label" htmlFor="field-tour-location">
+                    Main Location *
+                  </label>
+                  <input
+                    id="field-tour-location"
+                    type="text"
+                    className="form-input"
+                    value={formData.location}
+                    onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                    placeholder="e.g. Zagreb"
+                    required
+                  />
                 </div>
 
                 <div>
@@ -685,8 +654,8 @@ const [catalogError, setCatalogError] = useState(null);
                     </label>
                     <input
                       id="field-tour-lat"
-                      type="number"
-                      step="any"
+                      type="text"
+                      inputMode="decimal"
                       className="form-input"
                       value={formData.latitude}
                       onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
@@ -701,8 +670,8 @@ const [catalogError, setCatalogError] = useState(null);
                     </label>
                     <input
                       id="field-tour-lon"
-                      type="number"
-                      step="any"
+                      type="text"
+                      inputMode="decimal"
                       className="form-input"
                       value={formData.longitude}
                       onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
@@ -711,6 +680,11 @@ const [catalogError, setCatalogError] = useState(null);
                     />
                   </div>
                 </div>
+
+                <TripLandmarksEditor
+                  landmarks={formData.landmarks}
+                  onChange={(landmarks) => setFormData({ ...formData, landmarks })}
+                />
 
                 <div>
                   <label className="form-label">
@@ -891,101 +865,6 @@ const [catalogError, setCatalogError] = useState(null);
                     ))}
                   </div>
                 </div>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                  <label className="form-label" style={{ margin: 0 }}>
-                    Znamenitosti
-                  </label>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-secondary"
-                    onClick={handleAddLandmark}
-                  >
-                    + Dodaj
-                  </button>
-                </div>
-
-                {formData.landmarks.length === 0 ? (
-                  <p style={{ fontSize: '0.8rem', color: '#94a3b8', fontStyle: 'italic', margin: 0 }}>
-                    Nema dodanih znamenitosti.
-                  </p>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                    {formData.landmarks.map((lm, index) => (
-                      <div
-                        key={index}
-                        style={{
-                          padding: '0.75rem',
-                          border: '1px solid #e2e8f0',
-                          borderRadius: '6px',
-                          backgroundColor: '#f8fafc',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '0.5rem',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <strong style={{ fontSize: '0.85rem', color: '#334155' }}>
-                            Znamenitost #{index + 1}
-                          </strong>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-secondary"
-                            style={{ color: '#b91c1c' }}
-                            onClick={() => handleRemoveLandmark(index)}
-                          >
-                            Ukloni
-                          </button>
-                        </div>
-
-                        <input
-                          type="text"
-                          className="form-input"
-                          placeholder="Naziv *"
-                          value={lm.name}
-                          onChange={(e) => handleLandmarkChange(index, 'name', e.target.value)}
-                          required
-                        />
-                        <input
-                          type="text"
-                          className="form-input"
-                          placeholder="Opis *"
-                          value={lm.description}
-                          onChange={(e) => handleLandmarkChange(index, 'description', e.target.value)}
-                          required
-                        />
-                        <input
-                          type="text"
-                          className="form-input"
-                          placeholder="Značaj (opcionalno)"
-                          value={lm.significance}
-                          onChange={(e) => handleLandmarkChange(index, 'significance', e.target.value)}
-                        />
-                        <div className="form-grid-2">
-                          <input
-                            type="number"
-                            step="any"
-                            className="form-input"
-                            placeholder="Latitude (-90 do 90) *"
-                            value={lm.latitude}
-                            onChange={(e) => handleLandmarkChange(index, 'latitude', e.target.value)}
-                            required
-                          />
-                          <input
-                            type="number"
-                            step="any"
-                            className="form-input"
-                            placeholder="Longitude (-180 do 180) *"
-                            value={lm.longitude}
-                            onChange={(e) => handleLandmarkChange(index, 'longitude', e.target.value)}
-                            required
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
               </div>
 
               <div className="modal-footer">
@@ -996,8 +875,8 @@ const [catalogError, setCatalogError] = useState(null);
                 >
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  {editingTourId ? 'Save Changes' : 'Create Tour'}
+                <button type="submit" className="btn btn-primary" disabled={saving}>
+                  {saving ? 'Saving...' : editingTourId ? 'Save Changes' : 'Create Tour'}
                 </button>
               </div>
             </form>

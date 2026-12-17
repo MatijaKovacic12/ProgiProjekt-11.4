@@ -1,3 +1,14 @@
+// { 'landmarks[0].latitude': 'Latitude must be ...' } -> "Landmark 1: Latitude must be ..."
+function formatFieldErrors(fieldErrors) {
+    if (!fieldErrors || typeof fieldErrors !== 'object') return '';
+    return Object.entries(fieldErrors)
+        .map(([field, msg]) => {
+            const m = /^landmarks\[(\d+)\]/.exec(field);
+            return m ? `Landmark ${Number(m[1]) + 1}: ${msg}` : msg;
+        })
+        .join('; ');
+}
+
 async function handleResponse(res) {
     if (!res.ok) {
         let message = `Request failed (${res.status})`;
@@ -8,6 +19,8 @@ async function handleResponse(res) {
                 message = details || body.message || message;
             } else if (body?.message) {
                 message = body.message;
+                const details = formatFieldErrors(body.fieldErrors);
+                if (details) message = `${message} ${details}`;
             } else if (body?.errors && Array.isArray(body.errors)) {
                 message = body.errors.join(', ');
             }
