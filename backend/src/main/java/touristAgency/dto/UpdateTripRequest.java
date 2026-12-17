@@ -1,5 +1,7 @@
 package touristAgency.dto;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import lombok.AllArgsConstructor;
@@ -44,7 +46,6 @@ public class UpdateTripRequest {
     private String location;
     private String locationName;
     private String departurePoint;
-
     private String poiCoordinates;
 
     @DecimalMin(value = "-90.0", message = "Latitude must be between -90 and 90")

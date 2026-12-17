@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -14,6 +15,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import touristAgency.dto.CreateTripRequest;
 import touristAgency.dto.CreateTripSessionRequest;
+import touristAgency.dto.LandmarkRequest;
 import touristAgency.dto.PriceCalculationResponse;
 import touristAgency.dto.TripSearchCriteria;
 import touristAgency.dto.TripDetailsResponse;
@@ -49,10 +51,9 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -158,6 +159,8 @@ class TripServiceTest {
         assertThat(item.getLocation()).isEqualTo("Zagreb, Croatia");
         assertThat(item.getDeparturePoint()).isEqualTo("Ban Jelačić Square, Zagreb");
         assertThat(item.getPrice()).isEqualByComparingTo("25.00");
+        assertThat(item.getLatitude()).isEqualByComparingTo("45.8131");
+        assertThat(item.getLongitude()).isEqualByComparingTo("15.9775");
     }
 
     @Test
@@ -342,6 +345,8 @@ class TripServiceTest {
         assertThat(response.getScheduledSessions()).hasSize(1);
 
         assertThat(response.getScheduledSessions().get(0).getAvailableSeats()).isEqualTo(15L);
+        assertThat(response.getLatitude()).isEqualByComparingTo("45.8131");
+        assertThat(response.getLongitude()).isEqualByComparingTo("15.9775");
     }
 
     @Test
@@ -511,6 +516,279 @@ class TripServiceTest {
         assertThat(testTrip.getPrice()).isEqualByComparingTo("30.00");
         assertThat(testTrip.getMaxParticipants()).isEqualTo(20);
         verify(tripRepository).save(testTrip);
+    }
+
+    // ---------------------------------------------------------------------
+    // znamenitosti i koordinate pri stvaranju / izmjeni izleta
+    // ---------------------------------------------------------------------
+
+    private CreateTripRequest.CreateTripRequestBuilder validCreateRequest() {
+        return CreateTripRequest.builder()
+                .title("Dubrovnik Walls")
+                .description("Walk along the city walls.")
+                .categoryId(1L)
+                .durationMinutes(120)
+                .price(new BigDecimal("30.00"))
+                .maxParticipants(15)
+                .location("Dubrovnik")
+                .departurePoint("Pile Gate")
+                .latitude(new BigDecimal("42.6412"))
+                .longitude(new BigDecimal("18.1105"));
+    }
+
+    private LandmarkRequest landmark(String name, String lat, String lon) {
+        return LandmarkRequest.builder()
+                .name(name)
+                .description("Opis: " + name)
+                .significance("Značaj: " + name)
+                .latitude(new BigDecimal(lat))
+                .longitude(new BigDecimal(lon))
+                .build();
+    }
+
+    private Trip stubCreateFlow() {
+        Trip saved = new Trip();
+        saved.setId(101L);
+        saved.setName("Dubrovnik Walls");
+        saved.setDescription("Walk along the city walls.");
+        saved.setCategory(testCategory);
+        saved.setDurationMinutes(120);
+        saved.setPrice(new BigDecimal("30.00"));
+        saved.setMaxParticipants(15);
+        saved.setRequiredGuides(1);
+        saved.setActive(true);
+        saved.setAdditionalServices(Collections.emptySet());
+
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(testCategory));
+        when(tripRepository.save(any(Trip.class))).thenReturn(saved);
+        when(tripRepository.findWithDetailsById(101L)).thenReturn(Optional.of(saved));
+        return saved;
+    }
+
+    private List<Location> savedLocations(int expectedSaves) {
+        ArgumentCaptor<Location> captor = ArgumentCaptor.forClass(Location.class);
+        verify(locationRepository, times(expectedSaves)).save(captor.capture());
+        return captor.getAllValues();
+    }
+
+    @Test
+    @DisplayName("createTrip sprema izlet s više znamenitosti i koordinatama glavne lokacije")
+    void createTrip_withLandmarks_savesEachLandmark() {
+        stubCreateFlow();
+        CreateTripRequest request = validCreateRequest()
+                .landmarks(List.of(landmark("Stradun", "42.6410", "18.1100"), landmark("Onofrio", "42.6413", "18.1103")))
+                .build();
+
+        tripService.createTrip(request);
+
+        List<Location> saved = savedLocations(4); // glavna lokacija + polazište + 2 znamenitosti
+        assertThat(saved).filteredOn(l -> l.getType() == LocationType.LANDMARK).hasSize(2)
+                .extracting(Location::getName).containsExactlyInAnyOrder("Stradun", "Onofrio");
+        Location main = saved.stream().filter(l -> l.getType() == LocationType.MAIN).findFirst().orElseThrow();
+        assertThat(main.getLatitude()).isEqualByComparingTo("42.6412");
+        assertThat(main.getLongitude()).isEqualByComparingTo("18.1105");
+    }
+
+    @Test
+    @DisplayName("createTrip bez znamenitosti sprema samo glavnu lokaciju i polazište")
+    void createTrip_withoutLandmarks_savesOnlyMainAndDeparture() {
+        stubCreateFlow();
+
+        tripService.createTrip(validCreateRequest().build());
+
+        assertThat(savedLocations(2)).extracting(Location::getType)
+                .containsExactlyInAnyOrder(LocationType.MAIN, LocationType.DEPARTURE);
+    }
+
+    @Test
+    @DisplayName("createTrip i dalje prihvaća zastarjeli tekst koordinata 'lat, lon'")
+    void createTrip_withLegacyPoiCoordinates_usesThem() {
+        stubCreateFlow();
+        CreateTripRequest request = validCreateRequest().latitude(null).longitude(null)
+                .poiCoordinates("42.6412, 18.1105").build();
+
+        tripService.createTrip(request);
+
+        Location main = savedLocations(2).stream().filter(l -> l.getType() == LocationType.MAIN).findFirst().orElseThrow();
+        assertThat(main.getLatitude()).isEqualByComparingTo("42.6412");
+        assertThat(main.getLongitude()).isEqualByComparingTo("18.1105");
+    }
+
+    @Test
+    @DisplayName("createTrip odbija nevaljane koordinate (format, raspon, samo jedna vrijednost) i ne sprema ništa")
+    void createTrip_invalidCoordinates_throwBadRequestAndSaveNothing() {
+        List<CreateTripRequest> invalid = List.of(
+                validCreateRequest().latitude(null).longitude(null).poiCoordinates("abc, def").build(),
+                validCreateRequest().latitude(null).longitude(null).poiCoordinates("45.8131").build(),
+                validCreateRequest().latitude(null).longitude(null).poiCoordinates("45.8, 15.9, 3").build(),
+                validCreateRequest().latitude(null).longitude(null).poiCoordinates("91, 15").build(),
+                validCreateRequest().latitude(null).longitude(null).poiCoordinates("45, 181").build(),
+                validCreateRequest().latitude(new BigDecimal("-90.5")).longitude(new BigDecimal("15")).build(),
+                validCreateRequest().latitude(new BigDecimal("45")).longitude(new BigDecimal("180.01")).build(),
+                validCreateRequest().latitude(new BigDecimal("45")).longitude(null).build());
+
+        for (CreateTripRequest request : invalid) {
+            assertThatThrownBy(() -> tripService.createTrip(request)).isInstanceOf(BadRequestException.class);
+        }
+
+        verify(tripRepository, never()).save(any());
+        verify(locationRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("createTrip odbija izlet s lokacijom a bez koordinata (nema tihe zadane vrijednosti)")
+    void createTrip_locationWithoutCoordinates_throwsBadRequest() {
+        CreateTripRequest request = validCreateRequest().latitude(null).longitude(null).build();
+
+        assertThatThrownBy(() -> tripService.createTrip(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("Coordinates");
+
+        verify(tripRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("createTrip odbija znamenitost s nevaljanim koordinatama ili bez obaveznih polja")
+    void createTrip_invalidLandmark_throwsBadRequestAndSavesNothing() {
+        List<LandmarkRequest> invalid = List.of(
+                landmark("Krivi lat", "123.0", "18.1"),
+                landmark("Krivi lon", "42.6", "-181"),
+                LandmarkRequest.builder().name("Bez opisa").latitude(new BigDecimal("42")).longitude(new BigDecimal("18")).build(),
+                LandmarkRequest.builder().description("Bez naziva").latitude(new BigDecimal("42")).longitude(new BigDecimal("18")).build(),
+                LandmarkRequest.builder().name("Bez lon").description("d").latitude(new BigDecimal("42")).build());
+
+        for (LandmarkRequest lm : invalid) {
+            CreateTripRequest request = validCreateRequest()
+                    .landmarks(List.of(landmark("Dobra", "42.6", "18.1"), lm)).build();
+            assertThatThrownBy(() -> tripService.createTrip(request)).isInstanceOf(BadRequestException.class);
+        }
+
+        verify(tripRepository, never()).save(any());
+        verify(locationRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("updateTrip zamjenjuje postojeće znamenitosti novima")
+    void updateTrip_withLandmarks_replacesExistingLandmarks() {
+        Location old1 = new Location();
+        old1.setId(301L);
+        old1.setName("Stara 1");
+        old1.setType(LocationType.LANDMARK);
+        Location old2 = new Location();
+        old2.setId(302L);
+        old2.setName("Stara 2");
+        old2.setType(LocationType.LANDMARK);
+        testTrip.addLocation(old1);
+        testTrip.addLocation(old2);
+
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(testTrip));
+        when(tripRepository.save(testTrip)).thenReturn(testTrip);
+        when(tripRepository.findWithDetailsById(100L)).thenReturn(Optional.of(testTrip));
+        when(locationRepository.findByTripIdAndTypeOrderByNameAsc(100L, LocationType.LANDMARK))
+                .thenReturn(List.of(old1, old2));
+
+        UpdateTripRequest request = UpdateTripRequest.builder()
+                .landmarks(List.of(landmark("Nova", "45.8", "15.9")))
+                .build();
+
+        tripService.updateTrip(100L, request);
+
+        verify(locationRepository).deleteAll(List.of(old1, old2));
+        assertThat(testTrip.getLocations()).doesNotContain(old1, old2);
+        List<Location> saved = savedLocations(1);
+        assertThat(saved.get(0).getName()).isEqualTo("Nova");
+        assertThat(saved.get(0).getType()).isEqualTo(LocationType.LANDMARK);
+        assertThat(saved.get(0).getTrip()).isSameAs(testTrip);
+    }
+
+    @Test
+    @DisplayName("updateTrip s praznom listom znamenitosti briše sve postojeće")
+    void updateTrip_withEmptyLandmarkList_removesAllLandmarks() {
+        Location old = new Location();
+        old.setId(301L);
+        old.setType(LocationType.LANDMARK);
+        testTrip.addLocation(old);
+
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(testTrip));
+        when(tripRepository.save(testTrip)).thenReturn(testTrip);
+        when(tripRepository.findWithDetailsById(100L)).thenReturn(Optional.of(testTrip));
+        when(locationRepository.findByTripIdAndTypeOrderByNameAsc(100L, LocationType.LANDMARK))
+                .thenReturn(List.of(old));
+
+        tripService.updateTrip(100L, UpdateTripRequest.builder().landmarks(List.of()).build());
+
+        verify(locationRepository).deleteAll(List.of(old));
+        verify(locationRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("updateTrip bez polja landmarks ne dira postojeće znamenitosti")
+    void updateTrip_withoutLandmarksField_keepsExistingLandmarks() {
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(testTrip));
+        when(tripRepository.save(testTrip)).thenReturn(testTrip);
+        when(tripRepository.findWithDetailsById(100L)).thenReturn(Optional.of(testTrip));
+
+        tripService.updateTrip(100L, UpdateTripRequest.builder().price(new BigDecimal("31.00")).build());
+
+        verify(locationRepository, never()).deleteAll(any());
+        verify(locationRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("updateTrip odbija nevaljane koordinate i znamenitosti prije ikakve izmjene")
+    void updateTrip_invalidCoordinatesOrLandmark_throwBadRequestAndChangeNothing() {
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(testTrip));
+
+        List<UpdateTripRequest> invalid = List.of(
+                UpdateTripRequest.builder().title("Novo ime").latitude(new BigDecimal("95")).longitude(new BigDecimal("15")).build(),
+                UpdateTripRequest.builder().title("Novo ime").latitude(new BigDecimal("45")).longitude(new BigDecimal("-200")).build(),
+                UpdateTripRequest.builder().title("Novo ime").latitude(new BigDecimal("45")).build(),
+                UpdateTripRequest.builder().title("Novo ime").landmarks(List.of(landmark("Kriva", "45", "999"))).build());
+
+        for (UpdateTripRequest request : invalid) {
+            assertThatThrownBy(() -> tripService.updateTrip(100L, request)).isInstanceOf(BadRequestException.class);
+        }
+
+        assertThat(testTrip.getName()).isEqualTo("Zagreb Historic Walking Tour");
+        verify(tripRepository, never()).save(any());
+        verify(locationRepository, never()).save(any());
+        verify(locationRepository, never()).deleteAll(any());
+    }
+
+    @Test
+    @DisplayName("updateTrip mijenja koordinate glavne lokacije")
+    void updateTrip_withCoordinates_updatesMainLocation() {
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(testTrip));
+        when(tripRepository.save(testTrip)).thenReturn(testTrip);
+        when(locationRepository.findFirstByTripIdAndType(100L, LocationType.MAIN))
+                .thenReturn(Optional.of(testMainLocation));
+        when(tripRepository.findWithDetailsById(100L)).thenReturn(Optional.of(testTrip));
+
+        tripService.updateTrip(100L, UpdateTripRequest.builder()
+                .latitude(new BigDecimal("43.5081")).longitude(new BigDecimal("16.4402")).build());
+
+        assertThat(testMainLocation.getLatitude()).isEqualByComparingTo("43.5081");
+        assertThat(testMainLocation.getLongitude()).isEqualByComparingTo("16.4402");
+        verify(locationRepository).save(testMainLocation);
+    }
+
+    @Test
+    @DisplayName("updateTrip novo mjesto polaska bez koordinata preuzima koordinate glavne lokacije, ne zadani grad")
+    void updateTrip_newDeparturePointWithoutCoordinates_usesMainLocationCoordinates() {
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(testTrip));
+        when(tripRepository.save(testTrip)).thenReturn(testTrip);
+        when(locationRepository.findFirstByTripIdAndType(100L, LocationType.MAIN))
+                .thenReturn(Optional.of(testMainLocation));
+        when(locationRepository.findFirstByTripIdAndType(100L, LocationType.DEPARTURE))
+                .thenReturn(Optional.empty());
+        when(tripRepository.findWithDetailsById(100L)).thenReturn(Optional.of(testTrip));
+
+        tripService.updateTrip(100L, UpdateTripRequest.builder().departurePoint("Glavni kolodvor").build());
+
+        List<Location> saved = savedLocations(1);
+        assertThat(saved.get(0).getType()).isEqualTo(LocationType.DEPARTURE);
+        assertThat(saved.get(0).getLatitude()).isEqualByComparingTo("45.8131");
+        assertThat(saved.get(0).getLongitude()).isEqualByComparingTo("15.9775");
     }
 
     @Test
@@ -738,8 +1016,6 @@ class TripServiceTest {
                 .poiCoordinates("nije-broj, 15.9")
                 .build();
 
-        when(categoryRepository.findById(1L)).thenReturn(Optional.of(testCategory));
-
         assertThatThrownBy(() -> tripService.createTrip(outOfRange))
                 .isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> tripService.createTrip(badFormat))
@@ -802,7 +1078,7 @@ class TripServiceTest {
 
     @Test
     @DisplayName("updateTrip briše stare znamenitosti i sprema nove")
-    void updateTrip_withLandmarks_replacesExistingLandmarks() {
+    void updateTrip_withLandmarks_erasesExistingLandmarks() {
         LandmarkRequest newLandmark = LandmarkRequest.builder()
                 .name("Kula Lotrščak")
                 .description("Gornji grad")
@@ -822,7 +1098,10 @@ class TripServiceTest {
 
         tripService.updateTrip(100L, request);
 
-        verify(locationRepository).deleteByTripIdAndType(100L, LocationType.LANDMARK);
+        verify(locationRepository, times(2)).findByTripIdAndTypeOrderByNameAsc(
+                100L, LocationType.LANDMARK
+        );
+        verify(locationRepository).deleteAll(anyList());
         ArgumentCaptor<Location> captor = ArgumentCaptor.forClass(Location.class);
         verify(locationRepository).save(captor.capture());
         assertThat(captor.getValue().getType()).isEqualTo(LocationType.LANDMARK);

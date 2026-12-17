@@ -19,6 +19,7 @@ import touristAgency.dto.CreateTripRequest;
 import touristAgency.dto.PriceCalculationResponse;
 import touristAgency.dto.TripDetailsResponse;
 import touristAgency.dto.TripSearchCriteria;
+import touristAgency.dto.UpdateTripRequest;
 import touristAgency.dto.TripSummaryResponse;
 import touristAgency.exceptions.ResourceNotFoundException;
 import touristAgency.services.TripService;
@@ -31,6 +32,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -224,6 +226,126 @@ class TripControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/api/trips/50"))
                 .andExpect(jsonPath("$.id").value(50L));
+    }
+
+    @Test
+    @DisplayName("POST /api/trips sa znamenitostima vraća 201 i prosljeđuje znamenitosti servisu")
+    void createTrip_withLandmarks_returns201AndPassesLandmarks() throws Exception {
+        String json = """
+            {
+                "title": "Dubrovnik Tour", "description": "Historic tour", "categoryId": 1,
+                "durationMinutes": 120, "price": 30.00, "maxParticipants": 15,
+                "location": "Dubrovnik", "departurePoint": "Pile Gate",
+                "latitude": 42.6412, "longitude": 18.1105,
+                "landmarks": [
+                    {"name": "Stradun", "description": "Glavna ulica", "significance": "Središte", "latitude": 42.641, "longitude": 18.11},
+                    {"name": "Onofrio", "description": "Fontana", "latitude": 42.6413, "longitude": 18.1103}
+                ]
+            }
+            """;
+        when(tripService.createTrip(any(CreateTripRequest.class)))
+                .thenReturn(TripDetailsResponse.builder().id(50L).title("Dubrovnik Tour").build());
+
+        mockMvc.perform(post("/api/trips").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isCreated());
+
+        ArgumentCaptor<CreateTripRequest> captor = ArgumentCaptor.forClass(CreateTripRequest.class);
+        verify(tripService).createTrip(captor.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(2, captor.getValue().getLandmarks().size());
+        org.junit.jupiter.api.Assertions.assertEquals("Stradun", captor.getValue().getLandmarks().get(0).getName());
+        org.junit.jupiter.api.Assertions.assertEquals(new BigDecimal("42.6412"), captor.getValue().getLatitude());
+    }
+
+    @Test
+    @DisplayName("POST /api/trips odbija znamenitost s koordinatama izvan raspona (400) i ne zove servis")
+    void createTrip_landmarkWithInvalidCoordinates_returns400() throws Exception {
+        String json = """
+            {
+                "title": "Dubrovnik Tour", "description": "Historic tour", "price": 30.00, "maxParticipants": 15,
+                "landmarks": [ {"name": "Krivi", "description": "d", "latitude": 123.0, "longitude": 18.1} ]
+            }
+            """;
+
+        mockMvc.perform(post("/api/trips").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors['landmarks[0].latitude']").value("Latitude must be between -90 and 90"));
+
+        verifyNoInteractions(tripService);
+    }
+
+    @Test
+    @DisplayName("POST /api/trips odbija koordinate glavne lokacije izvan raspona (400)")
+    void createTrip_tripCoordinatesOutOfRange_returns400() throws Exception {
+        String json = """
+            {"title": "T", "description": "D", "price": 30.00, "maxParticipants": 15,
+             "location": "X", "latitude": 45.0, "longitude": 200.0}
+            """;
+
+        mockMvc.perform(post("/api/trips").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.longitude").value("Longitude must be between -180 and 180"));
+
+        verifyNoInteractions(tripService);
+    }
+
+    @Test
+    @DisplayName("PUT /api/trips/{id} sa znamenitostima prosljeđuje listu servisu")
+    void updateTrip_withLandmarks_returns200() throws Exception {
+        String json = """
+            {"landmarks": [ {"name": "Nova", "description": "d", "latitude": 45.8, "longitude": 15.9} ]}
+            """;
+        when(tripService.updateTrip(eq(100L), any(UpdateTripRequest.class)))
+                .thenReturn(TripDetailsResponse.builder().id(100L).build());
+
+        mockMvc.perform(put("/api/trips/100").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<UpdateTripRequest> captor = ArgumentCaptor.forClass(UpdateTripRequest.class);
+        verify(tripService).updateTrip(eq(100L), captor.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(1, captor.getValue().getLandmarks().size());
+    }
+
+    @Test
+    @DisplayName("PUT /api/trips/{id} bez polja landmarks šalje null (postojeće znamenitosti ostaju)")
+    void updateTrip_withoutLandmarksField_passesNull() throws Exception {
+        when(tripService.updateTrip(eq(100L), any(UpdateTripRequest.class)))
+                .thenReturn(TripDetailsResponse.builder().id(100L).build());
+
+        mockMvc.perform(put("/api/trips/100").contentType(MediaType.APPLICATION_JSON).content("{\"price\": 40}"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<UpdateTripRequest> captor = ArgumentCaptor.forClass(UpdateTripRequest.class);
+        verify(tripService).updateTrip(eq(100L), captor.capture());
+        org.junit.jupiter.api.Assertions.assertNull(captor.getValue().getLandmarks());
+    }
+
+    @Test
+    @DisplayName("PUT /api/trips/{id} odbija znamenitost bez naziva i s nevaljanom koordinatom (400)")
+    void updateTrip_invalidLandmark_returns400() throws Exception {
+        String json = """
+            {"landmarks": [ {"description": "d", "latitude": 45.8, "longitude": -181.0} ]}
+            """;
+
+        mockMvc.perform(put("/api/trips/100").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors['landmarks[0].name']").value("Landmark name is required"))
+                .andExpect(jsonPath("$.fieldErrors['landmarks[0].longitude']").value("Longitude must be between -180 and 180"));
+
+        verifyNoInteractions(tripService);
+    }
+
+    @Test
+    @DisplayName("POST /api/trips vraća 400 s porukom kad servis odbije koordinate")
+    void createTrip_serviceRejectsCoordinates_returns400WithMessage() throws Exception {
+        String json = """
+            {"title": "T", "description": "D", "price": 30.00, "maxParticipants": 15, "location": "X", "poiCoordinates": "abc"}
+            """;
+        when(tripService.createTrip(any(CreateTripRequest.class)))
+                .thenThrow(new touristAgency.exceptions.BadRequestException("Coordinates must be numbers in the format 'latitude, longitude'"));
+
+        mockMvc.perform(post("/api/trips").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Coordinates must be numbers in the format 'latitude, longitude'"));
     }
 
     @Test
