@@ -147,20 +147,17 @@ public class ReservationService {
     public Reservation cancelReservation(Long reservationId,Long customerId) {
 
         Reservation reservation =reservations.findDetailsById(reservationId).orElseThrow(() ->
-                                new ResourceNotFoundException("RESERVATION_NOT_FOUND","Rezervacija ne postoji."));
+                new ResourceNotFoundException("RESERVATION_NOT_FOUND","Rezervacija ne postoji."));
 
         if (!reservation.getCustomer().getId().equals(customerId)) {
             throw new ResourceNotFoundException("RESERVATION_NOT_FOUND","Rezervacija ne postoji.");
         }
 
-        if (reservation.getStatus() != ReservationStatus.CONFIRMED) {
-            throw new BusinessConflictException("RESERVATION_NOT_CANCELLABLE","Može se otkazati samo potvrđena rezervacija.");
-        }
-
-        if (!reservation.getTripSession().getStartTime().isAfter(OffsetDateTime.now())) {
-
-            throw new BusinessConflictException("RESERVATION_NOT_CANCELLABLE",
-                    "Rezervacija za termin koji je započeo ne može se otkazati.");
+        if (!reservation.isCancellable(OffsetDateTime.now())) {
+            String message = reservation.getStatus() != ReservationStatus.CONFIRMED
+                    ? "Može se otkazati samo potvrđena rezervacija."
+                    : "Rezervacija za termin koji je započeo ne može se otkazati.";
+            throw new BusinessConflictException("RESERVATION_NOT_CANCELLABLE", message);
         }
 
         reservation.setStatus(ReservationStatus.CANCELLED);
@@ -170,7 +167,6 @@ public class ReservationService {
 
         return saved;
     }
-
     @Transactional
     public int cancelAllForSession(Long sessionId) {
         List<Reservation> confirmed = reservations.findByTripSessionIdAndStatus(sessionId, ReservationStatus.CONFIRMED);
@@ -192,9 +188,9 @@ public class ReservationService {
     public Reservation cancelReservationAsAdmin(Long reservationId) {
 
         Reservation reservation =reservations.findDetailsById(reservationId).orElseThrow(() ->
-                                new ResourceNotFoundException("RESERVATION_NOT_FOUND","Rezervacija ne postoji."));
+                new ResourceNotFoundException("RESERVATION_NOT_FOUND","Rezervacija ne postoji."));
 
-        if (reservation.getStatus() != ReservationStatus.CONFIRMED) {
+        if (!reservation.isCancellableByAdmin()) {
             throw new BusinessConflictException("RESERVATION_NOT_CANCELLABLE","Može se otkazati samo potvrđena rezervacija.");
         }
 

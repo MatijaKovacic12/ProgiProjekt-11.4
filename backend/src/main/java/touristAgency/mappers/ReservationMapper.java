@@ -10,6 +10,7 @@ import touristAgency.models.Reservation;
 import touristAgency.models.ReservationAdditionalService;
 import touristAgency.models.Trip;
 import touristAgency.models.TripSession;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 public final class ReservationMapper {
@@ -32,6 +33,10 @@ public final class ReservationMapper {
     }
 
     public static MyReservationResponse toMyResponse(Reservation reservation) {
+        return toMyResponse(reservation, OffsetDateTime.now());
+    }
+
+    public static MyReservationResponse toMyResponse(Reservation reservation, OffsetDateTime now) {
         TripSession session = reservation.getTripSession();
         Trip trip = session.getTrip();
 
@@ -40,7 +45,7 @@ public final class ReservationMapper {
 
         return new MyReservationResponse(reservation.getId(),trip.getId(),session.getId(),trip.getName(),
                 session.getStartTime(),departurePoint,reservation.getNumberOfPeople(),addonNames(reservation),
-                reservation.getTotalPrice(),reservation.getStatus());
+                reservation.getTotalPrice(),reservation.getStatus(),reservation.isCancellable(now));
     }
 
     public static ReservationDetailsResponse toDetailsResponse(Reservation reservation) {
@@ -63,7 +68,8 @@ public final class ReservationMapper {
         return new AdminReservationResponse(reservation.getId(),trip.getId(),trip.getName(),session.getId(),
                 session.getStartTime(),customer.getFirstName() + " " + customer.getLastName(),
                 customer.getEmail(),reservation.getNumberOfPeople(),addonNames(reservation),
-                reservation.getStatus(),reservation.getCreatedAt(),reservation.getTotalPrice());
+                reservation.getStatus(),reservation.getCreatedAt(),reservation.getTotalPrice(),
+                reservation.isCancellableByAdmin());
     }
 
     private static List<String> addonNames(Reservation reservation) {

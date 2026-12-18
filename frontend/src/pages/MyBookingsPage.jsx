@@ -19,9 +19,7 @@ function getStatusBadgeClass(status) {
   }
 }
 
-function canCancel(booking) {
-  return booking.status === 'CONFIRMED' && new Date(booking.startTime) > new Date();
-}
+
 
 function MyBookingsPage() {
   const [bookings, setBookings] = useState([]);
@@ -142,11 +140,11 @@ function MyBookingsPage() {
                     </td>
                     <td>
                       <button
-                        type="button"
-                        className="btn btn-sm btn-secondary"
-                        style={{ color: '#b91c1c' }}
-                        onClick={() => handleCancel(booking)}
-                        disabled={!canCancel(booking) || cancellingId === booking.id}
+                          type="button"
+                          className="btn btn-sm btn-secondary"
+                          style={{ color: '#b91c1c' }}
+                          onClick={() => handleCancel(booking)}
+                          disabled={!booking.cancellable || cancellingId === booking.id}
                       >
                         {cancellingId === booking.id ? 'Cancelling…' : 'Cancel'}
                       </button>
