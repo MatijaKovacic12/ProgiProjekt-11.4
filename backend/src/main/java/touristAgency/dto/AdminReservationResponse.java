@@ -17,5 +17,6 @@ public record AdminReservationResponse(
         List<String> addons,
         ReservationStatus status,
         OffsetDateTime createdAt,
-        BigDecimal totalPrice) {
+        BigDecimal totalPrice,
+        boolean cancellable) {
 }

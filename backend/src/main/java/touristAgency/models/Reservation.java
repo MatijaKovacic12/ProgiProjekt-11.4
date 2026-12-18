@@ -8,7 +8,7 @@ import lombok.Setter;
 import java.math.BigDecimal;
 import java.util.LinkedHashSet;
 import java.util.Set;
-
+import java.time.OffsetDateTime;
 @Entity
 @Table(name = "rezervacija")
 @Getter
@@ -40,5 +40,16 @@ public class Reservation extends BaseEntity{
 
     public void addAdditionalService(AdditionalService additionalService, int quantity) {
         reservationAdditionalServices.add(new ReservationAdditionalService(this, additionalService, quantity));
+    }
+
+    public boolean isCancellable(OffsetDateTime now) {
+        return status == ReservationStatus.CONFIRMED
+                && tripSession != null
+                && tripSession.getStartTime() != null
+                && tripSession.getStartTime().isAfter(now);
+    }
+
+    public boolean isCancellableByAdmin() {
+        return status == ReservationStatus.CONFIRMED;
     }
 }
