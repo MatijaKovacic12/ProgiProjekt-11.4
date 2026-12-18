@@ -11,7 +11,12 @@ function formatFieldErrors(fieldErrors) {
 
 async function handleResponse(res) {
     if (!res.ok) {
-        let message = `Request failed (${res.status})`;
+        let message =
+            res.status === 401
+                ? 'Morate biti prijavljeni za ovu akciju.'
+                : res.status === 403
+                    ? 'Nemate administratorske ovlasti za ovu akciju.'
+                    : `Request failed (${res.status})`;
         try {
             const body = await res.json();
             if (body?.fieldErrors && typeof body.fieldErrors === 'object') {
@@ -124,5 +129,16 @@ export async function cancelTripSession(tripId, sessionId) {
     const res = await fetch(`/api/trips/${tripId}/sessions/${sessionId}`, {
         method: 'DELETE',
     });
+    return handleResponse(res);
+}
+
+export async function getTripCancelPreview(tripId) {
+    const res = await fetch(`/api/trips/${tripId}/cancel-preview`);
+    return handleResponse(res);
+}
+
+
+export async function getSessionCancelPreview(tripId, sessionId) {
+    const res = await fetch(`/api/trips/${tripId}/sessions/${sessionId}/cancel-preview`);
     return handleResponse(res);
 }
