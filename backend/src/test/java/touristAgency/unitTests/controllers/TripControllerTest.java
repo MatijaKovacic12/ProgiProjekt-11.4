@@ -26,6 +26,13 @@ import touristAgency.services.TripService;
 import touristAgency.controllers.GlobalExceptionHandler;
 import java.math.BigDecimal;
 import java.util.List;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
+import touristAgency.dto.CancelPreviewResponse;
+import touristAgency.exceptions.ForbiddenException;
+import touristAgency.exceptions.UnauthorizedException;
+import touristAgency.models.AppUser;
+import touristAgency.models.Role;
+import touristAgency.services.CurrentUserService;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -47,9 +54,13 @@ class TripControllerTest {
     @Mock
     private TripService tripService;
 
+    @Mock
+    private CurrentUserService currentUserService;
+
     @InjectMocks
     private TripController tripController;
 
+    private final OAuth2AuthenticationToken token = mock(OAuth2AuthenticationToken.class);
     @BeforeEach
     void setUp() {
 
@@ -349,12 +360,13 @@ class TripControllerTest {
     }
 
     @Test
-    @DisplayName("DELETE /api/trips/{id} vraća 204 No Content")
-    void deleteTrip_returns204() throws Exception {
-        doNothing().when(tripService).deleteTrip(100L);
+    @DisplayName("DELETE /api/trips/{id} vraća 200 OK i broj otkazanih rezervacija")
+    void deleteTrip_returns200AndCancelledCount() throws Exception {
+        when(tripService.deleteTrip(100L)).thenReturn(3);
 
         mockMvc.perform(delete("/api/trips/100"))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancelledReservations").value(3));
     }
 
     @Test
@@ -424,6 +436,86 @@ class TripControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(jsonPayload))
                 .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(tripService);
+    }
+
+    @Test
+    @DisplayName("DELETE /api/trips/{id}/sessions/{sessionId} vraća 200 OK i broj otkazanih rezervacija")
+    void cancelTripSession_returns200AndCancelledCount() throws Exception {
+        when(tripService.cancelSession(100L, 502L)).thenReturn(2);
+
+        mockMvc.perform(delete("/api/trips/100/sessions/502"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancelledReservations").value(2));
+    }
+
+    @Test
+    @DisplayName("GET /api/trips/{id}/cancel-preview vraća 200 OK i podatke za ADMIN korisnika")
+    void getTripCancelPreview_whenAdmin_returns200() throws Exception {
+        when(currentUserService.requireRole(eq(token), eq(Role.ADMIN))).thenReturn(new AppUser());
+        when(tripService.getTripCancelPreview(100L))
+                .thenReturn(new CancelPreviewResponse(2L, 3L, 7L));
+
+        mockMvc.perform(get("/api/trips/100/cancel-preview").principal(token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sessions").value(2))
+                .andExpect(jsonPath("$.reservations").value(3))
+                .andExpect(jsonPath("$.persons").value(7));
+    }
+
+    @Test
+    @DisplayName("GET /api/trips/{id}/cancel-preview vraća 401 bez prijave")
+    void getTripCancelPreview_whenUnauthenticated_returns401() throws Exception {
+        when(currentUserService.requireRole(isNull(), eq(Role.ADMIN)))
+                .thenThrow(new UnauthorizedException("User is not logged in"));
+
+        mockMvc.perform(get("/api/trips/100/cancel-preview"))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(tripService);
+    }
+
+    @Test
+    @DisplayName("GET /api/trips/{id}/cancel-preview vraća 403 za korisnika koji nije ADMIN")
+    void getTripCancelPreview_whenNotAdmin_returns403() throws Exception {
+        when(currentUserService.requireRole(eq(token), eq(Role.ADMIN)))
+                .thenThrow(new ForbiddenException("User does not have the required role"));
+
+        mockMvc.perform(get("/api/trips/100/cancel-preview").principal(token))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(tripService);
+    }
+
+    @Test
+    @DisplayName("GET /api/trips/{id}/sessions/{sessionId}/cancel-preview vraća 200 za ADMIN korisnika")
+    void getSessionCancelPreview_whenAdmin_returns200() throws Exception {
+        when(currentUserService.requireRole(eq(token), eq(Role.ADMIN))).thenReturn(new AppUser());
+        when(tripService.getSessionCancelPreview(100L, 502L))
+                .thenReturn(new CancelPreviewResponse(1L, 2L, 5L));
+
+        mockMvc.perform(get("/api/trips/100/sessions/502/cancel-preview").principal(token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sessions").value(1))
+                .andExpect(jsonPath("$.reservations").value(2))
+                .andExpect(jsonPath("$.persons").value(5));
+    }
+
+    @Test
+    @DisplayName("GET /api/trips/{id}/sessions/{sessionId}/cancel-preview vraća 401 bez prijave i 403 kad nije ADMIN")
+    void getSessionCancelPreview_whenUnauthorizedOrForbidden_rejectsRequest() throws Exception {
+        when(currentUserService.requireRole(isNull(), eq(Role.ADMIN)))
+                .thenThrow(new UnauthorizedException("User is not logged in"));
+
+        mockMvc.perform(get("/api/trips/100/sessions/502/cancel-preview"))
+                .andExpect(status().isUnauthorized());
+
+        when(currentUserService.requireRole(eq(token), eq(Role.ADMIN)))
+                .thenThrow(new ForbiddenException("User does not have the required role"));
+
+        mockMvc.perform(get("/api/trips/100/sessions/502/cancel-preview").principal(token))
+                .andExpect(status().isForbidden());
 
         verifyNoInteractions(tripService);
     }
