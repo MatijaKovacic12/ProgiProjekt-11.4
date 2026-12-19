@@ -11,24 +11,12 @@ import {
   useMapEvents,
 } from 'react-leaflet'
 
-// =========================================
-// PROXIMITY SETTINGS
-// =========================================
-
 const DEFAULT_POI_RADIUS_METERS = 100
 const POI_PREVIEW_DISTANCE_METERS = 20
 const MAX_GPS_ACCURACY_METERS = 50
 const MIN_ACCURACY_CIRCLE_METERS = 30
 
-// =========================================
-// SMOOTHING SETTINGS
-// =========================================
-
 const SMOOTHING_DISTANCE_LIMIT_METERS = 100
-
-// =========================================
-// DISTANCE CALCULATION
-// =========================================
 
 function calculateDistanceMeters(pointA, pointB) {
   const earthRadius = 6371000
@@ -65,10 +53,6 @@ function calculateExitRadius(radius, accuracy) {
   return radius + radius * toleranceFactor
 }
 
-// =========================================
-// SMOOTHING HELPERS
-// =========================================
-
 function getSmoothingDuration(distance) {
   if (distance <= 3) return 1200
   if (distance <= 10) return 1000
@@ -81,12 +65,6 @@ function easeInOut(progress) {
   return 0.5 - Math.cos(Math.PI * progress) / 2
 }
 
-// =========================================
-// GPS DRIFT HELPER
-// =========================================
-
-// Creates a smooth, repeatable movement around the selected
-// test location. The amplitude is measured in meters.
 function getDriftPosition(anchor, amplitude, elapsedTime) {
   const seconds = elapsedTime / 1000
 
@@ -112,10 +90,6 @@ function getDriftPosition(anchor, amplitude, elapsedTime) {
     accuracy: anchor.accuracy,
   }
 }
-
-// =========================================
-// MAP HELPERS
-// =========================================
 
 function MapBounds({ locations }) {
   const map = useMap()
@@ -169,10 +143,7 @@ function MapController({ userPosition, recenterKey }) {
   return null
 }
 
-// =========================================
-// LOCATION DETAILS MODAL
-// =========================================
-
+// location details
 function LocationModal({ location, onClose }) {
   useEffect(() => {
     function handleKeyDown(event) {
@@ -245,10 +216,6 @@ function LocationModal({ location, onClose }) {
   )
 }
 
-// =========================================
-// DEV TOOLS MENU
-// =========================================
-
 function DevToolsMenu({
   isOpen,
   setIsOpen,
@@ -306,8 +273,7 @@ function DevToolsMenu({
             </p>
           )}
 
-          {/* GPS ACCURACY */}
-
+          {/* gps accuracy */}
           <div className="map-dev-tools-section">
             <label className="map-dev-tools-option">
               <input
@@ -350,8 +316,7 @@ function DevToolsMenu({
             </p>
           </div>
 
-          {/* GPS DRIFT */}
-
+          {/* gps drift */}
           <div className="map-dev-tools-section">
             <label className="map-dev-tools-option">
               <input
@@ -389,8 +354,7 @@ function DevToolsMenu({
             </p>
           </div>
 
-          {/* SMOOTHING */}
-
+          {/* smoothing */}
           <div className="map-dev-tools-section">
             <label className="map-dev-tools-option">
               <input
@@ -415,17 +379,12 @@ function DevToolsMenu({
   )
 }
 
-// =========================================
-// MAIN MAP COMPONENT
-// =========================================
-
+// main map component
 function MapView({ locations = [] }) {
   const [selectedLocation, setSelectedLocation] = useState(null)
 
-  // Actual GPS position.
   const [userPosition, setUserPosition] = useState(null)
 
-  // Visually interpolated position, for both real GPS and test mode.
   const [smoothedUserPosition, setSmoothedUserPosition] =
     useState(null)
 
@@ -433,13 +392,11 @@ function MapView({ locations = [] }) {
   const [gpsError, setGpsError] = useState('')
   const [recenterKey, setRecenterKey] = useState(0)
 
-  // Test location anchor and current simulated GPS reading.
   const [isTestMode, setIsTestMode] = useState(false)
   const [testAnchorPosition, setTestAnchorPosition] =
     useState(null)
   const [testPosition, setTestPosition] = useState(null)
 
-  // Independent developer simulation settings.
   const [isDevMenuOpen, setIsDevMenuOpen] = useState(false)
 
   const [isAccuracySimulationEnabled, setIsAccuracySimulationEnabled] =
@@ -465,10 +422,7 @@ function MapView({ locations = [] }) {
 
   const mapTilerKey = import.meta.env.VITE_MAPTILER_API_KEY
 
-  // =========================================
-  // VALID LOCATIONS
-  // =========================================
-
+  // locations
   const validLocations = useMemo(() => {
     return locations.filter((location) => {
       return (
@@ -480,22 +434,15 @@ function MapView({ locations = [] }) {
     })
   }, [locations])
 
-  // =========================================
-  // POSITION DATA
-  // =========================================
 
-  // The raw position is used for POI detection.
   const rawPosition = isTestMode
     ? testPosition
     : userPosition
 
-  // The visual position is always smoothed when smoothing is enabled.
   const displayedPosition = smoothedUserPosition
 
-  // =========================================
-  // SMOOTHING
-  // =========================================
 
+  // smoothing
   useEffect(() => {
     if (!rawPosition) {
       smoothedPositionRef.current = null
@@ -514,14 +461,12 @@ function MapView({ locations = [] }) {
       animationFrameRef.current = null
     }
 
-    // When smoothing is disabled, immediately follow the raw position.
     if (!isSmoothingEnabled) {
       smoothedPositionRef.current = targetPosition
       setSmoothedUserPosition(targetPosition)
       return
     }
 
-    // First position is displayed immediately.
     if (!smoothedPositionRef.current) {
       smoothedPositionRef.current = targetPosition
       setSmoothedUserPosition(targetPosition)
@@ -537,14 +482,12 @@ function MapView({ locations = [] }) {
       targetPosition
     )
 
-    // Large position changes are not animated.
     if (distance > SMOOTHING_DISTANCE_LIMIT_METERS) {
       smoothedPositionRef.current = targetPosition
       setSmoothedUserPosition(targetPosition)
       return
     }
 
-    // Update accuracy without unnecessary movement animation.
     if (distance < 0.1) {
       const updatedPosition = {
         ...startPosition,
@@ -605,10 +548,7 @@ function MapView({ locations = [] }) {
     }
   }, [rawPosition, isSmoothingEnabled])
 
-  // =========================================
-  // GPS DRIFT SIMULATION
-  // =========================================
-
+  // gps drift simulation
   useEffect(() => {
     if (
       !import.meta.env.DEV ||
@@ -627,8 +567,6 @@ function MapView({ locations = [] }) {
         startTime = timestamp
       }
 
-      // Update simulated GPS readings five times per second.
-      // This avoids unnecessary React updates on every animation frame.
       if (timestamp - lastUpdateTime >= 200) {
         const elapsedTime = timestamp - startTime
 
@@ -662,10 +600,7 @@ function MapView({ locations = [] }) {
     ditheringAmplitude,
   ])
 
-  // =========================================
-  // GPS ACCURACY SIMULATION
-  // =========================================
-
+  // gps accuracy simulation
   useEffect(() => {
     if (!isTestMode || !testAnchorPosition) return
 
@@ -701,10 +636,7 @@ function MapView({ locations = [] }) {
     isTestMode,
   ])
 
-  // =========================================
-  // RESET DRIFT POSITION WHEN DISABLED
-  // =========================================
-
+  // reset drift position
   useEffect(() => {
     if (
       !isTestMode ||
@@ -728,10 +660,7 @@ function MapView({ locations = [] }) {
     simulatedAccuracy,
   ])
 
-  // =========================================
-  // GPS CLEANUP
-  // =========================================
-
+  // gps cleanup
   useEffect(() => {
     return () => {
       if (watchIdRef.current !== null) {
@@ -748,10 +677,7 @@ function MapView({ locations = [] }) {
     }
   }, [])
 
-  // =========================================
-  // START GPS TRACKING
-  // =========================================
-
+  // gps tracking
   function startLocationTracking() {
     if (!navigator.geolocation) {
       setGpsStatus('error')
@@ -807,10 +733,7 @@ function MapView({ locations = [] }) {
     )
   }
 
-  // =========================================
-  // TEST MODE
-  // =========================================
-
+  // test mode
   function toggleTestMode() {
     const nextTestMode = !isTestMode
 
@@ -858,10 +781,7 @@ function MapView({ locations = [] }) {
     setSelectedLocation(null)
   }
 
-  // =========================================
-  // PROXIMITY DETECTION
-  // =========================================
-
+  // proximity detection
   useEffect(() => {
     if (!rawPosition) return
 
@@ -869,8 +789,6 @@ function MapView({ locations = [] }) {
 
     const accuracy = Number(rawPosition.accuracy)
 
-    // Poor GPS accuracy pauses proximity detection.
-    // Existing states and exit radius remain unchanged.
     if (
       !Number.isFinite(accuracy) ||
       accuracy > MAX_GPS_ACCURACY_METERS
@@ -951,10 +869,7 @@ function MapView({ locations = [] }) {
     validLocations,
   ])
 
-  // =========================================
-  // SELECT TWO CLOSEST LOCATIONS
-  // =========================================
-
+  // two closest locations
   const displayedLocations = useMemo(() => {
     return proximityResults
       .filter((result) => result.isNearby)
@@ -974,10 +889,6 @@ function MapView({ locations = [] }) {
     )
   }, [displayedLocations])
 
-  // =========================================
-  // MAPTILER KEY CHECK
-  // =========================================
-
   if (!mapTilerKey) {
     return (
       <p>
@@ -986,10 +897,7 @@ function MapView({ locations = [] }) {
     )
   }
 
-  // =========================================
-  // RENDER
-  // =========================================
-
+  // render
   return (
     <div className="map-view-shell">
       <MapContainer
@@ -1006,7 +914,7 @@ function MapView({ locations = [] }) {
           attribution='&copy; <a href="https://www.maptiler.com/copyright/">MapTiler</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
         />
 
-        {/* POI RADIUS CIRCLES */}
+        {/* poi circles */}
 
         {displayedLocations.map((result) => {
           const isClosest = result.rank === 1
@@ -1042,7 +950,7 @@ function MapView({ locations = [] }) {
           )
         })}
 
-        {/* LOCATION MARKERS AND SMALL POPUPS */}
+        {/* pins and popups */}
 
         {validLocations.map((location) => {
           const locationId = String(location.id)
@@ -1107,7 +1015,7 @@ function MapView({ locations = [] }) {
           )
         })}
 
-        {/* USER GPS ACCURACY CIRCLE */}
+        {/* gps accuracy circle */}
 
         {displayedPosition &&
           displayedPosition.accuracy >= MIN_ACCURACY_CIRCLE_METERS &&
@@ -1128,8 +1036,6 @@ function MapView({ locations = [] }) {
               }}
             />
           )}
-
-        {/* USER POSITION MARKER */}
 
         {displayedPosition && (
           <CircleMarker
@@ -1165,7 +1071,7 @@ function MapView({ locations = [] }) {
         />
       </MapContainer>
 
-      {/* DEV TOOLS MENU */}
+      {/* dev tools */}
 
       {import.meta.env.DEV && (
         <DevToolsMenu
@@ -1187,8 +1093,6 @@ function MapView({ locations = [] }) {
           hasTestPosition={Boolean(testAnchorPosition)}
         />
       )}
-
-      {/* GPS CONTROLS */}
 
       <div className="map-gps-controls">
         {import.meta.env.DEV && (
@@ -1249,7 +1153,7 @@ function MapView({ locations = [] }) {
         )}
       </div>
 
-      {/* LOCATION DETAILS MODAL */}
+      {/* location details */}
 
       <LocationModal
         location={selectedLocation}

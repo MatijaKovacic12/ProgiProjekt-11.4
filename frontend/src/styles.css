@@ -601,10 +601,7 @@ body {
 }
 
 
-/* =========================================
-   MAP PAGE LAYOUT
-========================================= */
-
+/* MAPS */
 .maps-page {
   width: 100%;
   height: calc(100dvh - 72px);
@@ -636,10 +633,7 @@ body {
 }
 
 
-/* =========================================
-   LOCATION DETAILS MODAL
-========================================= */
-
+/* location details */
 .location-modal-overlay {
   position: absolute;
   inset: 0;
@@ -742,11 +736,6 @@ body {
   font-size: 13px;
 }
 
-
-/* =========================================
-   MODAL ANIMATION AND MOBILE LAYOUT
-========================================= */
-
 @keyframes locationModalAppear {
   from {
     opacity: 0;
@@ -783,10 +772,7 @@ body {
 }
 
 
-/* =========================================
-   GPS LOCATION CONTROLS
-========================================= */
-
+/* gps controls */
 .map-gps-controls {
   position: absolute;
   bottom: 20px;
@@ -885,11 +871,6 @@ body {
   }
 }
 
-
-/* =========================================
-   POINT OF INTEREST TOOLTIPS
-========================================= */
-
 /* Base popup */
 .poi-tooltip.leaflet-tooltip {
   min-width: 150px;
@@ -904,24 +885,20 @@ body {
   z-index: 1000;
 }
 
-/* Remove Leaflet's default tooltip arrow styling */
 .poi-tooltip.leaflet-tooltip-top::before {
   border-top-color: #ffffff;
 }
 
-/* Closest location */
 .poi-tooltip-closest.leaflet-tooltip {
   border: 2px solid #16a34a;
   box-shadow: 0 4px 14px rgba(22, 163, 74, 0.25);
 }
 
-/* Second closest location */
 .poi-tooltip-second.leaflet-tooltip {
   border: 1px dashed #2563eb;
   box-shadow: 0 3px 10px rgba(37, 99, 235, 0.15);
 }
 
-/* Popup content */
 .poi-tooltip-content {
   display: flex;
   flex-direction: column;
@@ -948,16 +925,11 @@ body {
   -webkit-line-clamp: 2;
 }
 
-/* Make sure the tooltip itself does not block marker clicks */
 .poi-tooltip.leaflet-tooltip {
   pointer-events: none;
 }
 
-
-/* =========================================
-   MAP DEVELOPER TOOLS
-========================================= */
-
+/* dev tools */
 .map-dev-tools {
   position: absolute;
   top: 16px;
@@ -1109,10 +1081,7 @@ body {
 }
 
 
-/* =========================================
-   MAP DATA STATUS MESSAGES
-========================================= */
-
+/*   status message  */
 .maps-page {
   position: relative;
 }
