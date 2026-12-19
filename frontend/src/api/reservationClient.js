@@ -26,6 +26,10 @@ export function getMyReservations() {
     return apiRequest('GET', '/reservations/mine')
 }
 
+export function getReservationLandmarks(reservationId) {
+    return apiRequest('GET', `/reservations/${reservationId}/landmarks`)
+}
+
 export function cancelReservation(reservationId) {
     return apiRequest('POST', `/reservations/${reservationId}/cancel`)
 }

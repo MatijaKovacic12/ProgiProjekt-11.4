@@ -145,7 +145,7 @@ function App() {
     currentPath === '/tours' ||
     currentPath.startsWith('/tours/') ||
     currentPath === '/my-bookings' ||
-    currentPath === '/maps';
+    currentPath.startsWith('/maps/');
 
   const isGuideRoute = currentPath === '/guide-dashboard';
 
@@ -157,7 +157,6 @@ function App() {
 
   const isSearchActive = currentPath === '/tours' || currentPath.startsWith('/tours/');
   const isMyBookingsActive = currentPath === '/my-bookings';
-  const isMapsActive = currentPath === '/maps';
 
   const isUnregistered = userRole === 'unregistered';
 
@@ -213,7 +212,7 @@ function App() {
       }
       return <MyBookingsPage navigate={navigate} />;
     }
-    if (currentPath === '/maps') {
+    if (currentPath.startsWith('/maps/')) {
       if (isUnregistered) {
         return (
           <div className="page-container" style={{ textAlign: 'center', padding: '3.5rem 1rem' }}>
@@ -231,7 +230,15 @@ function App() {
           </div>
         );
       }
-      return <MapsPage navigate={navigate} />;
+
+      const reservationId = currentPath.replace('/maps/', '');
+
+      return (
+        <MapsPage
+          reservationId={reservationId}
+          navigate={navigate}
+        />
+      );
     }
     if (currentPath === '/guide-dashboard') {
       return <GuideDashboardPage navigate={navigate} />;
@@ -330,36 +337,6 @@ function App() {
                           <line x1="3" y1="10" x2="21" y2="10" />
                         </svg>
                         <span>My Bookings</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => navigate('/maps')}
-                        className={`btn ${isMapsActive ? 'btn-primary' : 'btn-secondary'} nav-link-desktop`}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.45rem',
-                          padding: '0.4rem 0.9rem',
-                          fontSize: '0.875rem',
-                        }}
-                      >
-                        <svg
-                          width="18"
-                          height="18"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
-                          <line x1="9" y1="3" x2="9" y2="18" />
-                          <line x1="15" y1="6" x2="15" y2="21" />
-                        </svg>
-                        <span>Maps</span>
                       </button>
                     </>
                   )}
@@ -476,27 +453,6 @@ function App() {
                   <line x1="3" y1="10" x2="21" y2="10" />
                 </svg>
                 <span>My Bookings</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/maps')}
-                className={`mobile-nav-btn ${isMapsActive ? 'active' : ''}`}
-              >
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
-                  <line x1="9" y1="3" x2="9" y2="18" />
-                  <line x1="15" y1="6" x2="15" y2="21" />
-                </svg>
-                <span>Maps</span>
               </button>
             </nav>
           )}
