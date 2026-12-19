@@ -3,68 +3,108 @@ import { useEffect, useState } from 'react'
 import { getReservationLandmarks } from '../api/reservationClient.js'
 import MapView from '../components/map/MapView'
 
+const MAX_ATTEMPTS = 3
+
+function wait(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds))
+}
+
 function MapsPage({ reservationId }) {
   const [locations, setLocations] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [retryKey, setRetryKey] = useState(0)
 
   useEffect(() => {
     let cancelled = false
 
     async function loadLandmarks() {
+      setLocations([])
+      setError('')
+      setLoading(true)
+
       if (!reservationId) {
         setError('Reservation ID is missing.')
         setLoading(false)
         return
       }
 
-      setLoading(true)
-      setError('')
+      let lastError = null
 
-      try {
-        const data = await getReservationLandmarks(reservationId)
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        if (cancelled) return
 
-        if (!cancelled) {
+        try {
+          const data = await getReservationLandmarks(reservationId)
+
+          if (cancelled) return
+
           setLocations(Array.isArray(data) ? data : [])
+          setError('')
+          return
+        } catch (requestError) {
+          lastError = requestError
+
+          if (attempt < MAX_ATTEMPTS) {
+            await wait(attempt * 1000)
+          }
         }
-      } catch (e) {
-        if (!cancelled) {
-          setError(e.message || 'Failed to load landmarks.')
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false)
-        }
+      }
+
+      if (!cancelled) {
+        setError(
+          lastError?.message || 'Unable to load landmarks. Please try again.'
+        )
       }
     }
 
-    loadLandmarks()
+    loadLandmarks().finally(() => {
+      if (!cancelled) {
+        setLoading(false)
+      }
+    })
 
     return () => {
       cancelled = true
     }
-  }, [reservationId])
+  }, [reservationId, retryKey])
+
+  function handleRetry() {
+    setRetryKey((previous) => previous + 1)
+  }
 
   return (
     <div className="maps-page">
-      {loading ? (
-        <p className="maps-message">Loading landmarks...</p>
-      ) : error ? (
-        <div className="error-banner" role="alert">
-          {error}
-        </div>
-      ) : (
-        <>
-          {locations.length === 0 && (
-            <p className="maps-message">
-              This trip does not have any landmarks yet.
-            </p>
-          )}
+      <div className="maps-frame">
+        <MapView locations={locations} />
+      </div>
 
-          <div className="maps-frame">
-            <MapView locations={locations} />
-          </div>
-        </>
+      {loading && (
+        <div className="maps-status maps-status-loading" role="status">
+          Loading landmarks...
+        </div>
+      )}
+
+      {!loading && error && (
+        <div className="maps-status maps-status-error" role="alert">
+          <span>{error}</span>
+
+          {reservationId && (
+            <button
+              type="button"
+              onClick={handleRetry}
+              className="maps-retry-button"
+            >
+              Try again
+            </button>
+          )}
+        </div>
+      )}
+
+      {!loading && !error && locations.length === 0 && (
+        <div className="maps-status maps-status-empty" role="status">
+          This trip does not have any landmarks yet.
+        </div>
       )}
     </div>
   )
