@@ -18,7 +18,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
+import touristAgency.repositories.projection.CancelPreview;
 public class ReservationRepositoryTest extends RepositoryTestBase {
     private static final PageRequest PAGE = PageRequest.of(0, 20);
 
@@ -230,5 +230,43 @@ public class ReservationRepositoryTest extends RepositoryTestBase {
         assertEquals(4, result.getContent().size());
         assertTrue(result.getContent().stream()
                 .allMatch(r -> r.getTripSession() != null));
+    }
+
+    @Test
+    void getCancelPreview_countsOnlyConfirmedReservationsOfFutureActiveSessions() {
+        // u RepositoryTestBase već postoje:
+        // - upcoming (budući aktivni): upcomingRes (7 osoba, CONFIRMED) i cancelledRes (2 osobe, CANCELLED)
+        // - inProgress (već počeo): 1 osoba, CONFIRMED
+        // - past (prošli): 4 osobe, CONFIRMED
+
+        // dodajmo i budući NEAKTIVAN termin s potvrđenom rezervacijom (ne smije ući u zbroj)
+        var inactiveFuture = session(trip, now.plusDays(6));
+        inactiveFuture.setActive(false);
+        tripSessions.saveAndFlush(inactiveFuture);
+        reservation(customer, inactiveFuture, 5, ReservationStatus.CONFIRMED, "250.00");
+
+        // dodajmo i još jedan budući AKTIVAN termin s potvrđenom rezervacijom za 3 osobe
+        var secondFuture = session(trip, now.plusDays(8));
+        reservation(customer, secondFuture, 3, ReservationStatus.CONFIRMED, "150.00");
+        reservations.flush();
+
+        CancelPreview preview = reservations.getCancelPreview(trip.getId(), null, now);
+
+        assertEquals(2L, preview.getSessions());
+        assertEquals(2L, preview.getReservations());
+        assertEquals(10L, preview.getPersons());
+    }
+
+    @Test
+    void getCancelPreview_forSingleSessionExcludesPastAndInactive() {
+        CancelPreview futurePreview = reservations.getCancelPreview(trip.getId(), upcoming.getId(), now);
+        assertEquals(1L, futurePreview.getSessions());
+        assertEquals(1L, futurePreview.getReservations());
+        assertEquals(7L, futurePreview.getPersons());
+
+        CancelPreview pastPreview = reservations.getCancelPreview(trip.getId(), past.getId(), now);
+        assertEquals(0L, pastPreview.getSessions());
+        assertEquals(0L, pastPreview.getReservations());
+        assertEquals(0L, pastPreview.getPersons());
     }
 }

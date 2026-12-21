@@ -9,7 +9,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import touristAgency.models.Role;
 import touristAgency.services.CurrentUserService;
-
+import org.springframework.http.HttpMethod;
 @Configuration
 public class SecurityConfig {
 
@@ -21,6 +21,10 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // /api/admin/** smije samo ADMIN (uloga se čita iz baze)
                         .requestMatchers("/api/admin/**").access((authentication, context) ->
+                                new AuthorizationDecision(currentUser.hasRole(Role.ADMIN)))
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/trips/*/cancel-preview",
+                                "/api/trips/*/sessions/*/cancel-preview").access((authentication, context) ->
                                 new AuthorizationDecision(currentUser.hasRole(Role.ADMIN)))
                         // /api/manager/** smije samo voditelj agencije (MANAGER)
                         .requestMatchers("/api/manager/**").access((authentication, context) ->
