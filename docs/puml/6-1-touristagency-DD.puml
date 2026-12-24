@@ -1,0 +1,49 @@
+@startuml 6-1-touristagency-DD
+' DD-01 Razmještaj sustava Progi-Tours (produkcijsko okruženje)
+' Prikazuje stvarne čvorove na kojima se izvodi postavljena aplikacija,
+' izvršne artefakte i protokole među njima. Razvojno računalo nije prikazano.
+mainframe dd DD-01 Razmještaj sustava Progi-Tours
+skinparam shadowing false
+skinparam defaultTextAlignment center
+left to right direction
+
+node "Korisnički uređaj\n(računalo, tablet, mobitel)" <<device>> as Device {
+  node "Web-preglednik" <<executionEnvironment>> as Browser {
+    artifact "React SPA\n(index.html, assets/*.js, *.css)" as SpaRuntime
+  }
+}
+
+node "Render (Web Service, Docker, besplatni plan)" <<cloud>> as Render {
+  node "Render HTTPS posrednik\n(TLS, progi-tours.onrender.com)" <<reverse proxy>> as Proxy
+  node "Docker kontejner\n(slika eclipse-temurin:25-jre)" <<executionEnvironment>> as Container {
+    node "JVM (Java 25)" <<executionEnvironment>> as Jvm {
+      artifact "app.jar\n(Spring Boot 4: REST API /api/**,\nOAuth2 prijava, zakazani zadaci,\nslanje e-pošte)" as Jar
+      artifact "static/\n(izgrađeni React klijent)" as Static
+    }
+  }
+}
+
+node "Neon (upravljani PostgreSQL)" <<cloud>> as Neon {
+  database "PostgreSQL\n(shema iz Flyway migracija\nV1~__init, V2~__AddSoftDelete)" as Db
+}
+
+node "Pružatelji identiteta" <<external>> as Idp {
+  node "Google\n(OpenID Connect)" as Google
+  node "Microsoft Entra ID\n(OpenID Connect)" as Microsoft
+}
+
+node "Gmail SMTP\n(smtp.gmail.com)" <<external>> as Smtp
+node "MapTiler\n(kartografske pločice)" <<external>> as MapTiler
+
+Browser --> Proxy : HTTPS (443)\nstatički sadržaj, REST/JSON,\nsesijski kolačić
+Proxy --> Jar : HTTP\n(port iz varijable PORT,\nX-Forwarded-* zaglavlja)
+Jar ..> Static : poslužuje\n(SpaWebConfig)
+Jar --> Db : JDBC / PostgreSQL protokol\npreko TLS-a (5432)
+Jar --> Smtp : SMTP + STARTTLS (587)
+Browser --> Google : HTTPS\n(OAuth 2.0 preusmjeravanje)
+Browser --> Microsoft : HTTPS\n(OAuth 2.0 preusmjeravanje)
+Jar --> Google : HTTPS\n(zamjena koda za token, JWKS)
+Jar --> Microsoft : HTTPS\n(zamjena koda za token, JWKS)
+Browser --> MapTiler : HTTPS\n(kartografske pločice)
+
+@enduml
