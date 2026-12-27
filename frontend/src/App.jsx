@@ -10,7 +10,15 @@ import GuideDashboardPage from './pages/GuideDashboardPage.jsx';
 import AdminManagementPage from './pages/AdminManagementPage.jsx';
 import OrganizerAssignmentPage from './pages/OrganizerAssignmentPage.jsx';
 import AgencyDashboardPage from './pages/AgencyDashboardPage.jsx';
+import ProfileMenu from './components/ProfileMenu.jsx';
 import { getCurrentUser, logout } from './api/authClient.js';
+import {
+  clearLoginPending,
+  clearLoginReturn,
+  rememberLoginOrigin,
+  takeLoginReturnPath,
+} from './loginReturn.js';
+import { ROLE_HOME, ROUTE_ROLES } from './roleRoutes.js';
 
 const TOURS_PAGE_SIZE = 15;
 
@@ -18,11 +26,13 @@ function App() {
   const [currentPath, setCurrentPath] = useState(
     () => (window.location.pathname === '/' ? '/tours' : window.location.pathname)
   );
-  const [userRole, setUserRole] = useState(
-    () => localStorage.getItem('userRole') || 'unregistered'
-  );
+  const [currentUser, setCurrentUser] = useState(null);
+  const [testRole, setTestRole] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [logoutError, setLogoutError] = useState('');
+  const authRequestId = useRef(0);
 
-  const [userEmail, setUserEmail] = useState(null);
+  const userRole = currentUser?.role ?? testRole ?? 'unregistered';
 
   const [tours, setTours] = useState([]);
   const [loadingTours, setLoadingTours] = useState(true);
@@ -114,31 +124,56 @@ function App() {
 
   // if user is logged in on backend (OAuth), use their real role
   useEffect(() => {
-    getCurrentUser().then((user) => {
-      if (user) {
-        setUserRole(user.role);
-        setUserEmail(user.email);
-        localStorage.setItem('userRole', user.role);
+    const refreshUser = async () => {
+      const myRequest = ++authRequestId.current;
+      try {
+        const user = await getCurrentUser();
+        if (myRequest !== authRequestId.current) return;
+        setCurrentUser(user);
+
+        if (user) {
+          const returnPath = takeLoginReturnPath();
+          if (returnPath) {
+            window.history.replaceState({}, '', returnPath);
+            setCurrentPath(window.location.pathname);
+          }
+        } else {
+          setLogoutError('');
+          clearLoginPending();
+        }
+      } catch (err) {
+        console.error('Failed to refresh login state:', err);
+      } finally {
+        if (myRequest === authRequestId.current) setAuthLoading(false);
       }
-    });
+    };
+
+    refreshUser();
+    window.addEventListener('focus', refreshUser);
+    return () => window.removeEventListener('focus', refreshUser);
   }, []);
 
   const navigate = (path) => {
+    if (path === '/login') rememberLoginOrigin();
     window.history.pushState({}, '', path);
     setCurrentPath(path);
   };
 
-  const handleSelectRole = (role) => {
-    setUserRole(role);
-    localStorage.setItem('userRole', role);
-  };
-
-  const handleLogout = () => {
-    logout();
-    setUserEmail(null);
-    setUserRole('unregistered');
-    localStorage.setItem('userRole', 'unregistered');
-    navigate('/login');
+  const handleLogout = async () => {
+    setLogoutError('');
+    try {
+      await logout();
+    } catch (err) {
+      console.error('Logout failed:', err);
+      setLogoutError('Logout failed. You are still logged in, please try again.');
+      return;
+    }
+    authRequestId.current += 1;
+    setAuthLoading(false);
+    setCurrentUser(null);
+    setTestRole(null);
+    navigate('/tours');
+    clearLoginReturn();
   };
 
   const isClientOrPublicRoute =
@@ -159,6 +194,8 @@ function App() {
   const isMyBookingsActive = currentPath === '/my-bookings';
 
   const isUnregistered = userRole === 'unregistered';
+  const requiredRole = ROUTE_ROLES[currentPath];
+  const roleHome = ROLE_HOME[userRole];
 
   const renderRoute = () => {
     if (currentPath === '/tours' || currentPath === '/') {
@@ -179,7 +216,7 @@ function App() {
       );
     }
     if (currentPath === '/login') {
-      return <LoginPage navigate={navigate} onSelectRole={handleSelectRole} />;
+      return <LoginPage navigate={navigate} onSelectRole={setTestRole} />;
     }
     if (currentPath.startsWith('/tours/')) {
       const tourId = currentPath.replace('/tours/', '');
@@ -189,7 +226,34 @@ function App() {
           tourId={tourId}
           tours={tours}
           userRole={userRole}
+          authLoading={authLoading}
         />
+      );
+    }
+    if (authLoading && (requiredRole || currentPath === '/my-bookings' || currentPath.startsWith('/maps/'))) {
+      return (
+        <div className="page-container" style={{ textAlign: 'center', padding: '3.5rem 1rem' }}>
+          <p style={{ color: '#6b7280' }}>Loading...</p>
+        </div>
+      );
+    }
+    if (requiredRole && userRole !== requiredRole) {
+      return (
+        <div className="page-container" style={{ textAlign: 'center', padding: '3.5rem 1rem' }}>
+          <h2 style={{ color: '#111827' }}>Access Restricted</h2>
+          <p style={{ color: '#4b5563', margin: '0.75rem 0 1.5rem 0' }}>
+            {isUnregistered
+              ? 'Please log in with an authorized account to open this page.'
+              : 'Your account does not have access to this page.'}
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => navigate(isUnregistered ? '/login' : roleHome?.path ?? '/tours')}
+          >
+            {isUnregistered ? 'Go to Login' : `Go to ${roleHome?.label ?? 'Tours'}`}
+          </button>
+        </div>
       );
     }
     if (currentPath === '/my-bookings') {
@@ -270,7 +334,7 @@ function App() {
           <header className="desktop-nav-header">
             <h1
               style={{ margin: 0, fontSize: '1.25rem', color: '#111827', cursor: 'pointer' }}
-              onClick={() => navigate(isGuideRoute ? '/guide-dashboard' : '/tours')}
+              onClick={() => navigate(isGuideRoute && userRole === 'guide' ? '/guide-dashboard' : '/tours')}
             >
               PROGI Tours
             </h1>
@@ -343,10 +407,19 @@ function App() {
                 </>
               )}
 
-              {userEmail && (
-                <span style={{ fontSize: '0.875rem', color: '#4b5563' }}>{userEmail}</span>
+              {!isGuideRoute && roleHome && (
+                <button
+                  type="button"
+                  onClick={() => navigate(roleHome.path)}
+                  className="btn btn-secondary nav-link-desktop"
+                  style={{ padding: '0.4rem 0.9rem', fontSize: '0.875rem' }}
+                >
+                  {roleHome.label}
+                </button>
               )}
-              {isUnregistered ? (
+
+              {currentUser && <ProfileMenu user={currentUser} />}
+              {!authLoading && (isUnregistered ? (
                 <button
                   type="button"
                   onClick={() => navigate('/login')}
@@ -406,7 +479,7 @@ function App() {
                   </svg>
                   <span>Logout</span>
                 </button>
-              )}
+              ))}
             </nav>
           </header>
 
@@ -454,6 +527,31 @@ function App() {
                 </svg>
                 <span>My Bookings</span>
               </button>
+              {roleHome && (
+                <button
+                  type="button"
+                  onClick={() => navigate(roleHome.path)}
+                  className="mobile-nav-btn"
+                >
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="3" y="3" width="7" height="7" />
+                    <rect x="14" y="3" width="7" height="7" />
+                    <rect x="3" y="14" width="7" height="7" />
+                    <rect x="14" y="14" width="7" height="7" />
+                  </svg>
+                  <span>{roleHome.label}</span>
+                </button>
+              )}
             </nav>
           )}
         </>
@@ -461,17 +559,23 @@ function App() {
 
       {isBackofficeRoute && (
         <div className="backoffice-top-bar">
-          {userEmail && (
-            <span style={{ fontSize: '0.875rem', color: '#4b5563' }}>{userEmail}</span>
+          {currentUser && <ProfileMenu user={currentUser} />}
+          {!authLoading && (
+            <button
+              type="button"
+              onClick={isUnregistered ? () => navigate('/login') : handleLogout}
+              className="btn btn-secondary"
+              style={{ padding: '0.4rem 0.9rem', fontSize: '0.875rem' }}
+            >
+              {isUnregistered ? 'Login' : 'Logout'}
+            </button>
           )}
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="btn btn-secondary"
-            style={{ padding: '0.4rem 0.9rem', fontSize: '0.875rem' }}
-          >
-            Logout
-          </button>
+        </div>
+      )}
+
+      {logoutError && (
+        <div className="error-banner" role="alert" style={{ margin: '1rem 1.5rem 0' }}>
+          {logoutError}
         </div>
       )}
 

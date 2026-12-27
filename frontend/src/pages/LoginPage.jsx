@@ -8,6 +8,8 @@ function LoginPage({ navigate, onSelectRole }) {
     navigate(path);
   };
 
+  const loginFailed = new URLSearchParams(window.location.search).has('error');
+
   return (
     <div className="login-wrapper">
       <div className="login-card">
@@ -16,6 +18,12 @@ function LoginPage({ navigate, onSelectRole }) {
             Sign In
           </h2>
         </div>
+
+        {loginFailed && (
+          <div className="error-banner" role="alert">
+            Login failed. Please try again or use a different account. Your account must have an email address.
+          </div>
+        )}
 
         <div style={{ marginBottom: '1.75rem' }}>
           <label className="form-label" style={{ textAlign: 'center', marginBottom: '0.75rem' }}>

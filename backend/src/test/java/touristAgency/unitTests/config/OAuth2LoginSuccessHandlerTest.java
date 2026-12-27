@@ -1,6 +1,8 @@
 package touristAgency.unitTests.config;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
@@ -8,6 +10,8 @@ import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import touristAgency.config.OAuth2LoginSuccessHandler;
+import touristAgency.models.AppUser;
+import touristAgency.models.Role;
 import touristAgency.services.AuthService;
 
 import java.util.List;
@@ -19,8 +23,28 @@ public class OAuth2LoginSuccessHandlerTest {
     private final AuthService authService = mock(AuthService.class);
     private final OAuth2LoginSuccessHandler handler = new OAuth2LoginSuccessHandler(authService, "http://localhost:5173");
 
+    @ParameterizedTest
+    @CsvSource({
+            "USER, /tours",
+            "ADMIN, /admin",
+            "ORGANIZER, /organizer",
+            "GUIDE, /guide-dashboard",
+            "MANAGER, /agency-manager"
+    })
+    void onAuthenticationSuccess_redirectsToHomePageForRole(Role role, String path) throws Exception {
+        when(authService.loginOrRegister("google", "sub-1", "ana@test.hr", "Ana", "Horvat", true))
+                .thenReturn(userWithRole(role));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        handler.onAuthenticationSuccess(new MockHttpServletRequest(), response, googleLogin());
+
+        assertEquals("http://localhost:5173" + path, response.getRedirectedUrl());
+    }
+
     @Test
     void onAuthenticationSuccess_savesUserAndRedirectsToFrontend() throws Exception {
+        when(authService.loginOrRegister("google", "sub-1", "ana@test.hr", "Ana", "Horvat", true))
+                .thenReturn(userWithRole(Role.USER));
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         handler.onAuthenticationSuccess(new MockHttpServletRequest(), response, googleLogin());
@@ -42,6 +66,8 @@ public class OAuth2LoginSuccessHandlerTest {
 
     @Test
     void onAuthenticationSuccess_microsoftLoginSplitsFullNameAndUsesXmsEdov() throws Exception {
+        when(authService.loginOrRegister("microsoft", "ms-1", "ana@fer.hr", "Ana", "Marija Horvat", true))
+                .thenReturn(userWithRole(Role.USER));
         MockHttpServletResponse response = new MockHttpServletResponse();
         OidcIdToken idToken = OidcIdToken.withTokenValue("token")
                 .subject("ms-1")
@@ -58,6 +84,8 @@ public class OAuth2LoginSuccessHandlerTest {
 
     @Test
     void onAuthenticationSuccess_microsoftLoginWithoutEmailUsesPreferredUsername() throws Exception {
+        when(authService.loginOrRegister("microsoft", "ms-1", "ana@fer.hr", "Ana", null, false))
+                .thenReturn(userWithRole(Role.USER));
         OidcIdToken idToken = OidcIdToken.withTokenValue("token")
                 .subject("ms-1")
                 .claim("preferred_username", "ana@fer.hr")
@@ -81,6 +109,12 @@ public class OAuth2LoginSuccessHandlerTest {
 
         verifyNoInteractions(authService);
         assertEquals("http://localhost:5173/login?error=true", response.getRedirectedUrl());
+    }
+
+    private AppUser userWithRole(Role role) {
+        AppUser user = new AppUser();
+        user.setRole(role);
+        return user;
     }
 
     private OAuth2AuthenticationToken login(OidcIdToken idToken, String provider) {
