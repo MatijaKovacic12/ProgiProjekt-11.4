@@ -8,6 +8,8 @@ import org.springframework.security.oauth2.client.authentication.OAuth2Authentic
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.stereotype.Component;
+import touristAgency.models.AppUser;
+import touristAgency.models.Role;
 import touristAgency.services.AuthService;
 
 import java.io.IOException;
@@ -44,11 +46,12 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
         boolean emailVerified = Boolean.TRUE.equals(oidcUser.getEmailVerified())
                 || Boolean.TRUE.equals(oidcUser.getClaimAsBoolean("xms_edov"));
 
+        AppUser user;
         try {
             if (email == null || !email.contains("@")) {
                 throw new IllegalStateException("Provider did not send an email");
             }
-            authService.loginOrRegister(
+            user = authService.loginOrRegister(
                     token.getAuthorizedClientRegistrationId(),
                     oidcUser.getSubject(),
                     email,
@@ -61,6 +64,16 @@ public class OAuth2LoginSuccessHandler implements AuthenticationSuccessHandler {
             return;
         }
 
-        response.sendRedirect(frontendUrl + "/tours");
+        response.sendRedirect(frontendUrl + homePathFor(user.getRole()));
+    }
+
+    private static String homePathFor(Role role) {
+        return switch (role) {
+            case USER -> "/tours";
+            case ADMIN -> "/admin";
+            case ORGANIZER -> "/organizer";
+            case GUIDE -> "/guide-dashboard";
+            case MANAGER -> "/agency-manager";
+        };
     }
 }

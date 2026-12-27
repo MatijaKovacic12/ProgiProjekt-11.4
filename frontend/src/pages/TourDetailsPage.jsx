@@ -41,7 +41,25 @@ function formatSlotDate(isoString) {
   }
 }
 
-function TourDetailsPage({ navigate, tourId, tours = [], userRole = 'unregistered' }) {
+function readSavedSelection() {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    session: params.get('session') || '',
+    participants: Math.max(1, parseInt(params.get('participants'), 10) || 1),
+    addons: (params.get('addons') || '').split(',').filter(Boolean),
+  };
+}
+
+function saveSelection({ session, participants, addons }) {
+  const params = new URLSearchParams();
+  if (session) params.set('session', session);
+  if (participants > 1) params.set('participants', participants);
+  if (addons.length > 0) params.set('addons', addons.join(','));
+  const query = params.toString();
+  window.history.replaceState({}, '', window.location.pathname + (query ? `?${query}` : ''));
+}
+
+function TourDetailsPage({ navigate, tourId, tours = [], userRole = 'unregistered', authLoading = false }) {
   const isUnregistered = userRole === 'unregistered';
   const slotSelectId = useId();
   const participantsInputId = useId();
@@ -56,9 +74,9 @@ function TourDetailsPage({ navigate, tourId, tours = [], userRole = 'unregistere
   const [details, setDetails] = useState(undefined);
   const [reloadKey, setReloadKey] = useState(0);
 
-  const [selectedSlotKey, setSelectedSlotKey] = useState('');
-  const [participants, setParticipants] = useState(1);
-  const [selectedAddons, setSelectedAddons] = useState([]);
+  const [selectedSlotKey, setSelectedSlotKey] = useState(() => readSavedSelection().session);
+  const [participants, setParticipants] = useState(() => readSavedSelection().participants);
+  const [selectedAddons, setSelectedAddons] = useState(() => readSavedSelection().addons);
   const [submitting, setSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState('');
   const [confirmation, setConfirmation] = useState(null);
@@ -195,23 +213,25 @@ function TourDetailsPage({ navigate, tourId, tours = [], userRole = 'unregistere
         )
       : Number(selectedTour.maxParticipants) || 1;
 
+  const handleSlotChange = (e) => {
+    const key = e.target.value;
+    setSelectedSlotKey(key);
+    saveSelection({ session: key, participants, addons: selectedAddons });
+  };
+
   const handleToggleAddon = (key) => {
-    setSelectedAddons((prev) =>
-      prev.includes(key)
-        ? prev.filter((k) => k !== key)
-        : [...prev, key]
-    );
+    const next = selectedAddons.includes(key)
+      ? selectedAddons.filter((k) => k !== key)
+      : [...selectedAddons, key];
+    setSelectedAddons(next);
+    saveSelection({ session: selectedSlotKey, participants, addons: next });
   };
 
   const handleParticipantsChange = (e) => {
     const val = parseInt(e.target.value, 10);
-    if (isNaN(val) || val < 1) {
-      setParticipants(1);
-    } else if (val > maxForSlot) {
-      setParticipants(maxForSlot);
-    } else {
-      setParticipants(val);
-    }
+    const next = isNaN(val) ? 1 : Math.min(Math.max(val, 1), maxForSlot);
+    setParticipants(next);
+    saveSelection({ session: selectedSlotKey, participants: next, addons: selectedAddons });
   };
 
   const participantCount = Math.min(participants, maxForSlot);
@@ -230,6 +250,16 @@ function TourDetailsPage({ navigate, tourId, tours = [], userRole = 'unregistere
     e.preventDefault();
     if (!canBook || submitting) return;
 
+    if (isUnregistered) {
+      saveSelection({
+        session: currentSlot.key,
+        participants: participantCount,
+        addons: selectedAddons,
+      });
+      navigate('/login');
+      return;
+    }
+
     setSubmitting(true);
     setBookingError('');
     setConfirmation(null);
@@ -247,6 +277,7 @@ function TourDetailsPage({ navigate, tourId, tours = [], userRole = 'unregistere
       setConfirmation(reservation);
       setSelectedAddons([]);
       setParticipants(1);
+      saveSelection({ session: currentSlot.key, participants: 1, addons: [] });
       setReloadKey((k) => k + 1); // osvježi broj slobodnih mjesta
     } catch (err) {
       setBookingError(err.message);
@@ -344,8 +375,8 @@ function TourDetailsPage({ navigate, tourId, tours = [], userRole = 'unregistere
                 id={slotSelectId}
                 className="form-select"
                 value={currentSlot ? currentSlot.key : ''}
-                onChange={(e) => setSelectedSlotKey(e.target.value)}
-                disabled={isUnregistered || submitting}
+                onChange={handleSlotChange}
+                disabled={submitting}
               >
                 {slotOptions.length === 0 && (
                   <option value="">No upcoming time slots</option>
@@ -379,7 +410,7 @@ function TourDetailsPage({ navigate, tourId, tours = [], userRole = 'unregistere
                 max={maxForSlot}
                 value={participantCount}
                 onChange={handleParticipantsChange}
-                disabled={isUnregistered || submitting}
+                disabled={submitting}
               />
             </div>
 
@@ -395,14 +426,14 @@ function TourDetailsPage({ navigate, tourId, tours = [], userRole = 'unregistere
           <label
             key={service.key}
             className="service-checkbox-item"
-            style={{ cursor: isUnregistered ? 'not-allowed' : 'pointer' }}
+            style={{ cursor: 'pointer' }}
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.9rem' }}>
               <input
                 type="checkbox"
                 checked={isChecked}
                 onChange={() => handleToggleAddon(service.key)}
-                disabled={isUnregistered || submitting}
+                disabled={submitting}
               />
               <span>{service.name}</span>
             </span>
@@ -442,77 +473,43 @@ function TourDetailsPage({ navigate, tourId, tours = [], userRole = 'unregistere
               </div>
             </div>
 
-            {isUnregistered ? (
-              <div>
+            {bookingError && (
+              <div className="error-banner" role="alert">
+                {bookingError}
+              </div>
+            )}
+            {confirmation && (
+              <div className="toast-banner" role="status" style={{ display: 'block' }}>
+                <strong>Reservation #{confirmation.id} confirmed!</strong>
+                <div style={{ marginTop: '0.25rem' }}>
+                  {confirmation.tourTitle}, {formatDateTime(confirmation.startTime)},{' '}
+                  {confirmation.participants} person(s), total €{confirmation.totalPrice}.
+                  A confirmation e-mail is on its way.
+                </div>
                 <button
                   type="button"
-                  className="btn btn-secondary btn-block"
-                  disabled
-                  style={{ padding: '0.8rem 1rem', fontSize: '1.05rem', cursor: 'not-allowed', opacity: 0.7 }}
+                  className="btn btn-sm btn-secondary"
+                  style={{ marginTop: '0.5rem' }}
+                  onClick={() => navigate('/my-bookings')}
                 >
-                  Book / Confirm Reservation (Login Required)
+                  View My Bookings
                 </button>
-                <p style={{ margin: '0.6rem 0 0 0', fontSize: '0.85rem', color: '#6b7280', textAlign: 'center' }}>
-                  Please{' '}
-                  <button
-                    type="button"
-                    onClick={() => navigate('/login')}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: '#0066cc',
-                      textDecoration: 'underline',
-                      cursor: 'pointer',
-                      padding: 0,
-                      font: 'inherit',
-                      fontWeight: 600,
-                    }}
-                  >
-                    log in
-                  </button>{' '}
-                  to reserve this tour.
-                </p>
               </div>
-            ) : (
-              <>
-                {bookingError && (
-                  <div className="error-banner" role="alert">
-                    {bookingError}
-                  </div>
-                )}
-                {confirmation && (
-                  <div className="toast-banner" role="status" style={{ display: 'block' }}>
-                    <strong>Reservation #{confirmation.id} confirmed!</strong>
-                    <div style={{ marginTop: '0.25rem' }}>
-                      {confirmation.tourTitle}, {formatDateTime(confirmation.startTime)},{' '}
-                      {confirmation.participants} person(s), total €{confirmation.totalPrice}.
-                      A confirmation e-mail is on its way.
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-secondary"
-                      style={{ marginTop: '0.5rem' }}
-                      onClick={() => navigate('/my-bookings')}
-                    >
-                      View My Bookings
-                    </button>
-                  </div>
-                )}
-                {details === null && (
-                  <p style={{ margin: '0 0 0.6rem 0', fontSize: '0.85rem', color: '#b45309' }}>
-                    Booking is currently unavailable for this tour.
-                  </p>
-                )}
-                <button
-                  type="submit"
-                  className="btn btn-primary btn-block"
-                  style={{ padding: '0.8rem 1rem', fontSize: '1.05rem' }}
-                  disabled={!canBook || submitting}
-                >
-                  {submitting ? 'Booking…' : 'Book / Confirm Reservation'}
-                </button>
-              </>
             )}
+            {details === null && (
+              <p style={{ margin: '0 0 0.6rem 0', fontSize: '0.85rem', color: '#b45309' }}>
+                Booking is currently unavailable for this tour.
+              </p>
+            )}
+            <button
+              type="submit"
+              className="btn btn-primary btn-block"
+              style={{ padding: '0.8rem 1rem', fontSize: '1.05rem' }}
+              disabled={!canBook || submitting || authLoading}
+            >
+              {isUnregistered && 'Log in to book'}
+              {!isUnregistered && (submitting ? 'Booking…' : 'Book / Confirm Reservation')}
+            </button>
           </form>
         </aside>
       </div>
