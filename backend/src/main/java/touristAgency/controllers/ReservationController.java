@@ -19,6 +19,8 @@ import touristAgency.services.CurrentUserService;
 import touristAgency.services.ReservationService;
 import java.net.URI;
 import java.util.List;
+import touristAgency.dto.LocationResponse;
+import touristAgency.services.TripService;
 
 @RestController
 @RequestMapping("/api/reservations")
@@ -26,10 +28,13 @@ public class ReservationController {
 
     private final ReservationService reservationService;
     private final CurrentUserService currentUserService;
+    private final TripService tripService;
 
-    public ReservationController(ReservationService reservationService,CurrentUserService currentUserService) {
+    public ReservationController( ReservationService reservationService, CurrentUserService currentUserService,
+        TripService tripService) {
         this.reservationService = reservationService;
         this.currentUserService = currentUserService;
+        this.tripService = tripService;
     }
 
     @PostMapping
@@ -61,6 +66,22 @@ public class ReservationController {
         Reservation reservation = reservationService.getReservationDetails(reservationId, currentUserService.requireUserId());
 
         return ResponseEntity.ok(ReservationMapper.toDetailsResponse(reservation));
+    }
+
+    @GetMapping("/{reservationId}/landmarks")
+    public ResponseEntity<List<LocationResponse>> getReservationLandmarks(
+        @PathVariable Long reservationId) {
+
+        Long customerId = currentUserService.requireUserId();
+
+        Long tripId = reservationService.getTripIdForReservation(
+                reservationId,
+                customerId
+        );
+
+        List<LocationResponse> landmarks = tripService.getLandmarksForTrip(tripId);
+
+        return ResponseEntity.ok(landmarks);
     }
 
     @PostMapping("/{reservationId}/cancel")

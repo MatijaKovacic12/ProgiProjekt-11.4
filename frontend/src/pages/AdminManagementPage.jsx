@@ -9,9 +9,7 @@ import {
   landmarksFromDetails,
   parseCoordinate,
 } from '../tripFormValidation.js';
-import { countAffectedByTripDeletion } from '../api/reservationClient.js';
-import { getTripsPage, getTripById, createTrip, updateTrip, deleteTrip } from '../api/tripClient.js';
-
+import { getTripsPage, getTripById, createTrip, updateTrip, deleteTrip, getTripCancelPreview } from '../api/tripClient.js';
 const PAGE_SIZE = 10;
 
 function AdminManagementPage() {
@@ -290,19 +288,18 @@ const [catalogError, setCatalogError] = useState(null);
 
   const handleDeleteTour = async (tourId) => {
     // upozorenje: brisanje izleta otkazuje potvrđene rezervacije svih njegovih budućih termina
-    let affected = null;
+    let preview;
     try {
-      affected = await countAffectedByTripDeletion(tourId);
-    } catch {
-      affected = null;
+      preview = await getTripCancelPreview(tourId);
+    } catch (err) {
+      alert(`Greška pri dohvaćanju pregleda otkazivanja: ${err.message}`);
+      return;
     }
 
     const warning =
-      affected === null
-        ? 'Potvrđene rezervacije budućih termina bit će otkazane, a korisnici će dobiti e-mail.'
-        : affected === 0
-          ? 'Nema potvrđenih rezervacija koje bi bile pogođene.'
-          : `Broj potvrđenih rezervacija koje će biti otkazane: ${affected}. Korisnici će dobiti e-mail.`;
+        preview.reservations === 0
+            ? `Budući aktivni termini koji će biti otkazani: ${preview.sessions}.\nPotvrđene rezervacije: 0 (broj osoba: 0).`
+            : `Budući aktivni termini koji će biti otkazani: ${preview.sessions}.\nBroj potvrđenih rezervacija koje će biti otkazane: ${preview.reservations} (ukupno osoba: ${preview.persons}).\nKorisnici će dobiti e-mail o otkazivanju.`;
 
     if (!window.confirm(`Are you sure you want to delete this tour?\n\n${warning}`)) {
       return;
@@ -320,7 +317,6 @@ const [catalogError, setCatalogError] = useState(null);
       alert(`Greška pri brisanju izleta: ${err.message}`);
     }
   };
-
 
   return (
     <div className="page-container">

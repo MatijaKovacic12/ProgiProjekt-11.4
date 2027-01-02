@@ -1,61 +1,113 @@
-function MapsPage() {
-  return (
-    <div className="page-container">
-      <div className="maps-desktop-notice">
-        <div
-          className="card"
-          style={{
-            maxWidth: '450px',
-            width: '100%',
-            textAlign: 'center',
-            padding: '2.5rem 2rem',
-            boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
-          }}
-        >
-          <svg
-            width="48"
-            height="48"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#6b7280"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            style={{ margin: '0 auto 1rem auto' }}
-          >
-            <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
-            <line x1="12" y1="18" x2="12.01" y2="18" />
-          </svg>
-          <p style={{ margin: 0, fontSize: '1.15rem', fontWeight: 600, color: '#374151' }}>
-            Please switch to mobile for this feature
-          </p>
-        </div>
-      </div>
 
-      <div className="maps-mobile-view">
-        <div className="maps-coming-soon-box">
-          <svg
-            width="48"
-            height="48"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#0066cc"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            style={{ marginBottom: '0.75rem' }}
-          >
-            <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
-            <line x1="9" y1="3" x2="9" y2="18" />
-            <line x1="15" y1="6" x2="15" y2="21" />
-          </svg>
-          <h3 style={{ margin: '0 0 0.25rem 0', fontSize: '1.25rem', color: '#111827' }}>
-            Coming soon
-          </h3>
-        </div>
-      </div>
-    </div>
-  );
+import { useEffect, useState } from 'react'
+import { getReservationLandmarks } from '../api/reservationClient.js'
+import MapView from '../components/map/MapView'
+
+const MAX_ATTEMPTS = 3
+
+function wait(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds))
 }
 
-export default MapsPage;
+function MapsPage({ reservationId }) {
+  const [locations, setLocations] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [retryKey, setRetryKey] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadLandmarks() {
+      setLocations([])
+      setError('')
+      setLoading(true)
+
+      if (!reservationId) {
+        setError('Reservation ID is missing.')
+        setLoading(false)
+        return
+      }
+
+      let lastError = null
+
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        if (cancelled) return
+
+        try {
+          const data = await getReservationLandmarks(reservationId)
+
+          if (cancelled) return
+
+          setLocations(Array.isArray(data) ? data : [])
+          setError('')
+          return
+        } catch (requestError) {
+          lastError = requestError
+
+          if (attempt < MAX_ATTEMPTS) {
+            await wait(attempt * 1000)
+          }
+        }
+      }
+
+      if (!cancelled) {
+        setError(
+          lastError?.message || 'Unable to load landmarks. Please try again.'
+        )
+      }
+    }
+
+    loadLandmarks().finally(() => {
+      if (!cancelled) {
+        setLoading(false)
+      }
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [reservationId, retryKey])
+
+  function handleRetry() {
+    setRetryKey((previous) => previous + 1)
+  }
+
+  return (
+    <div className="maps-page">
+      <div className="maps-frame">
+        <MapView locations={locations} />
+      </div>
+
+      {loading && (
+        <div className="maps-status maps-status-loading" role="status">
+          Loading landmarks...
+        </div>
+      )}
+
+      {!loading && error && (
+        <div className="maps-status maps-status-error" role="alert">
+          <span>{error}</span>
+
+          {reservationId && (
+            <button
+              type="button"
+              onClick={handleRetry}
+              className="maps-retry-button"
+            >
+              Try again
+            </button>
+          )}
+        </div>
+      )}
+
+      {!loading && !error && locations.length === 0 && (
+        <div className="maps-status maps-status-empty" role="status">
+          This trip does not have any landmarks yet.
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default MapsPage

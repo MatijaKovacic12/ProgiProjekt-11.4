@@ -16,7 +16,7 @@ import touristAgency.repositories.projection.TripOccupancy;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-
+import touristAgency.repositories.projection.CancelPreview;
 public interface ReservationRepository extends JpaRepository<Reservation,Long> {
     @Query("""
             select coalesce(sum(r.numberOfPeople), 0) from Reservation r
@@ -178,4 +178,22 @@ and (
             @Param("status") ReservationStatus status,
             @Param("term") String term,
             Pageable pageable);
+
+    @Query("""
+            select count(distinct s.id) as sessions,
+                   count(r.id) as reservations,
+                   coalesce(sum(r.numberOfPeople), 0) as persons
+            from TripSession s
+            left join Reservation r
+                   on r.tripSession = s
+                  and r.status = touristAgency.models.ReservationStatus.CONFIRMED
+            where s.trip.id = :tripId
+              and s.trip.active = true
+              and (:sessionId is null or s.id = :sessionId)
+              and s.active = true
+              and s.startTime > :now
+            """)
+    CancelPreview getCancelPreview(@Param("tripId") Long tripId,
+                                   @Param("sessionId") Long sessionId,
+                                   @Param("now") OffsetDateTime now);
 }

@@ -29,7 +29,11 @@ import touristAgency.dto.TripSessionResponse;
 import touristAgency.dto.TripSummaryResponse;
 import touristAgency.dto.UpdateTripRequest;
 import touristAgency.services.TripService;
-
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
+import touristAgency.dto.CancelPreviewResponse;
+import touristAgency.dto.CancelResultResponse;
+import touristAgency.models.Role;
+import touristAgency.services.CurrentUserService;
 import java.net.URI;
 import java.util.List;
 
@@ -39,12 +43,13 @@ import java.util.List;
 public class TripController {
 
     private final TripService tripService;
+    private final CurrentUserService currentUserService;
 
     // CONSTRUCTOR INJECTION (zahtjev iz zadatka):
-    public TripController(TripService tripService) {
+    public TripController(TripService tripService, CurrentUserService currentUserService) {
         this.tripService = tripService;
+        this.currentUserService = currentUserService;
     }
-
 
     @GetMapping
     public ResponseEntity<List<TripSummaryResponse>> getAllTrips(@ModelAttribute TripSearchCriteria criteria) {
@@ -93,10 +98,17 @@ public class TripController {
     }
 
 
+    @GetMapping("/{id}/cancel-preview")
+    public ResponseEntity<CancelPreviewResponse> getTripCancelPreview(@PathVariable Long id,
+                                                                      OAuth2AuthenticationToken token) {
+        currentUserService.requireRole(token, Role.ADMIN);
+        return ResponseEntity.ok(tripService.getTripCancelPreview(id));
+    }
+
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteTrip(@PathVariable Long id) {
-        tripService.deleteTrip(id);
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<CancelResultResponse> deleteTrip(@PathVariable Long id) {
+        int cancelled = tripService.deleteTrip(id);
+        return ResponseEntity.ok(new CancelResultResponse(cancelled));
     }
 
 
@@ -115,11 +127,19 @@ public class TripController {
         return ResponseEntity.created(sessionUri).body(createdSession);
     }
 
+    @GetMapping("/{id}/sessions/{sessionId}/cancel-preview")
+    public ResponseEntity<CancelPreviewResponse> getSessionCancelPreview(@PathVariable Long id,
+                                                                         @PathVariable Long sessionId,
+                                                                         OAuth2AuthenticationToken token) {
+        currentUserService.requireRole(token, Role.ADMIN);
+        return ResponseEntity.ok(tripService.getSessionCancelPreview(id, sessionId));
+    }
+
     @DeleteMapping("/{id}/sessions/{sessionId}")
-    public ResponseEntity<Void> cancelTripSession(@PathVariable Long id,
-                                                  @PathVariable Long sessionId) {
-        tripService.cancelSession(id, sessionId);
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<CancelResultResponse> cancelTripSession(@PathVariable Long id,
+                                                                  @PathVariable Long sessionId) {
+        int cancelled = tripService.cancelSession(id, sessionId);
+        return ResponseEntity.ok(new CancelResultResponse(cancelled));
     }
 
 

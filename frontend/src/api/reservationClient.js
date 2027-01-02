@@ -1,5 +1,4 @@
 import { apiRequest } from './baseApiClient'
-import { getTripSessions } from './tripClient.js'
 
 export const STATUS_LABELS = {
     CONFIRMED: 'Confirmed',CANCELLED: 'Cancelled',COMPLETED: 'Completed'
@@ -26,6 +25,10 @@ export function getMyReservations() {
     return apiRequest('GET', '/reservations/mine')
 }
 
+export function getReservationLandmarks(reservationId) {
+    return apiRequest('GET', `/reservations/${reservationId}/landmarks`)
+}
+
 export function cancelReservation(reservationId) {
     return apiRequest('POST', `/reservations/${reservationId}/cancel`)
 }
@@ -44,16 +47,4 @@ export function searchAdminReservations({ tripId, sessionId, status, q, createdD
 
 export function adminCancelReservation(reservationId) {
     return apiRequest('POST', `/admin/reservations/${reservationId}/cancel`)
-}
-
-export async function countConfirmedForSession(sessionId) {
-    const page = await searchAdminReservations({ sessionId, status: 'CONFIRMED', size: 1 })
-    return page.totalElements ?? 0
-}
-
-export async function countAffectedByTripDeletion(tripId) {
-    const sessions = await getTripSessions(tripId)
-    const upcoming = sessions.filter((s) => new Date(s.startTime) > new Date())
-    const counts = await Promise.all(upcoming.map((s) => countConfirmedForSession(s.id)))
-    return counts.reduce((sum, n) => sum + n, 0)
 }

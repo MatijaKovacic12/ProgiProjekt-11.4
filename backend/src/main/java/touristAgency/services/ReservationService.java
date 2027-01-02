@@ -143,6 +143,13 @@ public class ReservationService {
         return reservation;
     }
 
+    @Transactional(readOnly = true)
+    public Long getTripIdForReservation(Long reservationId, Long customerId) {
+        Reservation reservation = getReservationDetails(reservationId, customerId);
+
+        return reservation.getTripSession().getTrip().getId();
+    }
+
     @Transactional
     public Reservation cancelReservation(Long reservationId,Long customerId) {
 

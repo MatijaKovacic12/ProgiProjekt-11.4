@@ -19,6 +19,7 @@ import touristAgency.models.ReservationStatus;
 import touristAgency.models.Trip;
 import touristAgency.models.TripSession;
 import touristAgency.services.ReservationService;
+import touristAgency.services.TripService;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.Collections;
@@ -43,6 +44,9 @@ class ReservationControllerTest {
 
     @MockitoBean
     private CurrentUserService currentUserService;
+
+    @MockitoBean
+    private TripService tripService;
 
     @BeforeEach
     void loggedInUserIsOne() {

@@ -1,12 +1,12 @@
 package touristAgency.dto;
 
+import java.math.BigDecimal;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import touristAgency.models.LocationType;
-
-import java.math.BigDecimal;
 
 @Data
 @Builder

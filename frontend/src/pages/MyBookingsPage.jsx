@@ -19,9 +19,7 @@ function getStatusBadgeClass(status) {
   }
 }
 
-
-
-function MyBookingsPage() {
+function MyBookingsPage({navigate}) {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -139,15 +137,24 @@ function MyBookingsPage() {
                       </span>
                     </td>
                     <td>
-                      <button
+                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => navigate(`/maps/${booking.id}`)}
+                        >
+                          Open Map
+                        </button>
+                        <button
                           type="button"
                           className="btn btn-sm btn-secondary"
                           style={{ color: '#b91c1c' }}
                           onClick={() => handleCancel(booking)}
                           disabled={!booking.cancellable || cancellingId === booking.id}
-                      >
-                        {cancellingId === booking.id ? 'Cancelling…' : 'Cancel'}
-                      </button>
+                        >
+                          {cancellingId === booking.id ? 'Cancelling…' : 'Cancel'}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))

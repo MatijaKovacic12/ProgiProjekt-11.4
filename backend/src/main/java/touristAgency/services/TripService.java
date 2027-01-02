@@ -31,7 +31,6 @@ import touristAgency.repositories.LocationRepository;
 import touristAgency.repositories.ReservationRepository;
 import touristAgency.repositories.TripRepository;
 import touristAgency.repositories.TripSessionRepository;
-
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -41,6 +40,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import touristAgency.dto.CancelPreviewResponse;
+import touristAgency.repositories.projection.CancelPreview;
 
 @Service
 @Transactional
@@ -495,7 +496,20 @@ public TripDetailsResponse updateTrip(Long id, UpdateTripRequest request) {
 
 
 
-    public void deleteTrip(Long id) {
+    @Transactional(readOnly = true)
+    public CancelPreviewResponse getTripCancelPreview(Long tripId) {
+        Trip trip = tripRepository.findById(tripId)
+                .orElseThrow(() -> new ResourceNotFoundException("Trip with id " + tripId + " not found"));
+
+        if (!trip.isActive()) {
+            throw new ResourceNotFoundException("Trip with id " + tripId + " is not active");
+        }
+
+        CancelPreview preview = reservationRepository.getCancelPreview(tripId, null, OffsetDateTime.now());
+        return CancelPreviewResponse.from(preview);
+    }
+
+    public int deleteTrip(Long id) {
         Trip trip = tripRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Trip with id " + id + " not found"));
 
@@ -506,6 +520,7 @@ public TripDetailsResponse updateTrip(Long id, UpdateTripRequest request) {
         trip.setActive(false);
         tripRepository.save(trip);
 
+        int cancelledReservations = 0;
         OffsetDateTime now = OffsetDateTime.now();
         List<TripSession> sessions = tripSessionRepository.findByTripIdAndActiveTrueOrderByStartTimeAsc(id);
         for (TripSession activeSession : sessions) {
@@ -516,9 +531,10 @@ public TripDetailsResponse updateTrip(Long id, UpdateTripRequest request) {
 
             // rezervacije otkazujemo samo za termine koji još nisu počeli; one za termine koji su već održani ostaju
             if (session.getStartTime() != null && session.getStartTime().isAfter(now)) {
-                reservationService.cancelAllForSession(session.getId());
+                cancelledReservations += reservationService.cancelAllForSession(session.getId());
             }
         }
+        return cancelledReservations;
     }
 
 
@@ -571,7 +587,20 @@ public TripDetailsResponse updateTrip(Long id, UpdateTripRequest request) {
     }
 
 
-    public void cancelSession(Long tripId, Long sessionId) {
+    @Transactional(readOnly = true)
+    public CancelPreviewResponse getSessionCancelPreview(Long tripId, Long sessionId) {
+        TripSession session = tripSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Trip session with id " + sessionId + " not found"));
+
+        if (!session.getTrip().getId().equals(tripId)) {
+            throw new BadRequestException("Session " + sessionId + " does not belong to trip " + tripId);
+        }
+
+        CancelPreview preview = reservationRepository.getCancelPreview(tripId, sessionId, OffsetDateTime.now());
+        return CancelPreviewResponse.from(preview);
+    }
+
+    public int cancelSession(Long tripId, Long sessionId) {
         // zaključavanje: istodobna rezervacija čeka commit pa vidi da termin više nije aktivan
         TripSession session = tripSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Trip session with id " + sessionId + " not found"));
@@ -592,7 +621,7 @@ public TripDetailsResponse updateTrip(Long id, UpdateTripRequest request) {
         session.setActive(false);
         tripSessionRepository.save(session);
 
-        reservationService.cancelAllForSession(sessionId);
+        return reservationService.cancelAllForSession(sessionId);
     }
 
 

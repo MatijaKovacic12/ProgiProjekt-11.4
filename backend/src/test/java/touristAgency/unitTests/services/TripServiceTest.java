@@ -60,6 +60,9 @@ import static org.mockito.Mockito.when;
 import org.mockito.ArgumentCaptor;
 import touristAgency.dto.LandmarkRequest;
 
+import touristAgency.dto.CancelPreviewResponse;
+import touristAgency.repositories.projection.CancelPreview;
+
 @ExtendWith(MockitoExtension.class)
 class TripServiceTest {
 
@@ -1122,5 +1125,114 @@ class TripServiceTest {
                 .isInstanceOf(BadRequestException.class);
 
         verify(tripRepository, never()).save(any());
+    }
+
+    private CancelPreview previewStub(long sessions, long reservations, long persons) {
+        return new CancelPreview() {
+            @Override public Long getSessions() { return sessions; }
+            @Override public Long getReservations() { return reservations; }
+            @Override public Long getPersons() { return persons; }
+        };
+    }
+
+    @Test
+    @DisplayName("getTripCancelPreview jednim upitom vraća broj termina, rezervacija i osoba")
+    void getTripCancelPreview_returnsCountsFromSingleRepositoryQuery() {
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(testTrip));
+        when(reservationRepository.getCancelPreview(eq(100L), isNull(), any(OffsetDateTime.class)))
+                .thenReturn(previewStub(2L, 3L, 8L));
+
+        CancelPreviewResponse result = tripService.getTripCancelPreview(100L);
+
+        assertThat(result.sessions()).isEqualTo(2L);
+        assertThat(result.reservations()).isEqualTo(3L);
+        assertThat(result.persons()).isEqualTo(8L);
+        verify(reservationRepository, times(1))
+                .getCancelPreview(eq(100L), isNull(), any(OffsetDateTime.class));
+    }
+
+    @Test
+    @DisplayName("getTripCancelPreview baca 404 kada izlet ne postoji ili je neaktivan")
+    void getTripCancelPreview_notFoundOrInactive_throwsNotFound() {
+        when(tripRepository.findById(999L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> tripService.getTripCancelPreview(999L))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        testTrip.setActive(false);
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(testTrip));
+        assertThatThrownBy(() -> tripService.getTripCancelPreview(100L))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        verify(reservationRepository, never()).getCancelPreview(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("getSessionCancelPreview vraća pregled za pojedinačni termin izleta")
+    void getSessionCancelPreview_returnsCountsForSession() {
+        TripSession session = new TripSession();
+        session.setId(502L);
+        session.setTrip(testTrip);
+
+        when(tripSessionRepository.findById(502L)).thenReturn(Optional.of(session));
+        when(reservationRepository.getCancelPreview(eq(100L), eq(502L), any(OffsetDateTime.class)))
+                .thenReturn(previewStub(1L, 2L, 5L));
+
+        CancelPreviewResponse result = tripService.getSessionCancelPreview(100L, 502L);
+
+        assertThat(result.sessions()).isEqualTo(1L);
+        assertThat(result.reservations()).isEqualTo(2L);
+        assertThat(result.persons()).isEqualTo(5L);
+    }
+
+    @Test
+    @DisplayName("getSessionCancelPreview baca iznimku kad termin ne postoji ili ne pripada izletu")
+    void getSessionCancelPreview_missingOrWrongTrip_throwsException() {
+        when(tripSessionRepository.findById(999L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> tripService.getSessionCancelPreview(100L, 999L))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        TripSession session = new TripSession();
+        session.setId(502L);
+        session.setTrip(testTrip);
+        when(tripSessionRepository.findById(502L)).thenReturn(Optional.of(session));
+
+        assertThatThrownBy(() -> tripService.getSessionCancelPreview(999L, 502L))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    @DisplayName("deleteTrip i cancelSession vraćaju ukupan broj otkazanih rezervacija")
+    void deleteTripAndCancelSession_returnCancelledReservationsCount() {
+        TripSession future1 = new TripSession();
+        future1.setId(401L);
+        future1.setTrip(testTrip);
+        future1.setActive(true);
+        future1.setStartTime(OffsetDateTime.now().plusDays(2));
+
+        TripSession future2 = new TripSession();
+        future2.setId(402L);
+        future2.setTrip(testTrip);
+        future2.setActive(true);
+        future2.setStartTime(OffsetDateTime.now().plusDays(5));
+
+        when(tripRepository.findById(100L)).thenReturn(Optional.of(testTrip));
+        when(tripSessionRepository.findByTripIdAndActiveTrueOrderByStartTimeAsc(100L))
+                .thenReturn(List.of(future1, future2));
+        when(tripSessionRepository.findByIdForUpdate(401L)).thenReturn(Optional.of(future1));
+        when(tripSessionRepository.findByIdForUpdate(402L)).thenReturn(Optional.of(future2));
+        when(reservationService.cancelAllForSession(401L)).thenReturn(2);
+        when(reservationService.cancelAllForSession(402L)).thenReturn(3);
+
+        assertThat(tripService.deleteTrip(100L)).isEqualTo(5);
+
+        TripSession singleSession = new TripSession();
+        singleSession.setId(502L);
+        singleSession.setTrip(testTrip);
+        singleSession.setActive(true);
+        singleSession.setStartTime(OffsetDateTime.now().plusDays(3));
+        when(tripSessionRepository.findByIdForUpdate(502L)).thenReturn(Optional.of(singleSession));
+        when(reservationService.cancelAllForSession(502L)).thenReturn(4);
+
+        assertThat(tripService.cancelSession(100L, 502L)).isEqualTo(4);
     }
 }
