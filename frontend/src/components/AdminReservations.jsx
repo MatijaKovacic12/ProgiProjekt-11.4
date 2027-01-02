@@ -282,12 +282,12 @@ function AdminReservations() {
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     <button
-                      type="button"
-                      className="btn btn-sm btn-secondary"
-                      style={{ color: '#b91c1c' }}
-                      onClick={() => handleCancel(booking)}
-                      disabled={booking.status !== 'CONFIRMED' || cancellingId === booking.id}
-                      title="Cancel this reservation"
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        style={{ color: '#b91c1c' }}
+                        onClick={() => handleCancel(booking)}
+                        disabled={!booking.cancellable || cancellingId === booking.id}
+                        title="Cancel this reservation"
                     >
                       {cancellingId === booking.id ? 'Cancelling…' : 'Cancel'}
                     </button>

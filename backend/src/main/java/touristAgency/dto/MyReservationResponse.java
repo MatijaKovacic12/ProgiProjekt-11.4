@@ -15,5 +15,6 @@ public record MyReservationResponse(
         Integer participants,
         List<String> addons,
         BigDecimal totalPrice,
-        ReservationStatus status) {
+        ReservationStatus status,
+        boolean cancellable) {
 }
